@@ -1,0 +1,16 @@
+{
+  "name": "agent-room",
+  "private": true,
+  "packageManager": "pnpm@10.28.2",
+  "scripts": {
+    "build": "pnpm -r build",
+    "dev:server": "pnpm --filter @agent-room/server dev",
+    "dev:node": "pnpm --filter @agent-room/node dev",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "typescript": "^5.9.3"
+  }
+}
