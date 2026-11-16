@@ -11,7 +11,9 @@ The first runnable milestone is intentionally smaller than the complete product:
 5. The server records heartbeats, connection changes, tasks, and acknowledgements as events.
 6. An authenticated room owner assigns a task to one session.
 7. The destination connector receives and acknowledges it in real time.
-8. A reconnect restores the device from server-owned state.
+8. A reconnect replays unacknowledged tasks from server-owned state with stable IDs.
+
+`task.acknowledged` means the authenticated destination connector wrote the task to its local durable inbox for the authorized session. It does not mean the session accepted, started, or completed the work. Delivery is at least once, so command IDs are stable and acknowledgement is idempotent.
 
 This proves the network and ownership boundary before agent autonomy, supervisor planning, or a rich graph interface are added.
 
@@ -73,14 +75,14 @@ The durable state is an append-only event history plus a current snapshot:
 - current supervisor and lease
 - connection and recovery events
 
-Every command has a unique ID so reconnects and retries can be processed idempotently.
+Every command has a unique ID so reconnects and retries can be processed idempotently. Session identity is scoped by device; a task destination is therefore a device/session pair rather than a room-global session ID.
 
 ## Initial technology choices
 
 - TypeScript monorepo with pnpm
 - Fastify HTTP server and WebSockets
 - Zod schemas shared by server and connectors
-- JSON persistence for the first two-device proof; Postgres after the protocol stabilizes
+- Serialized JSON persistence with collision-free temporary writes for the first two-device proof; Postgres after the protocol stabilizes
 - React control room after transport and recovery work
 - Codex CLI as the first runtime adapter
 - GitHub as the only V1 artifact mechanism

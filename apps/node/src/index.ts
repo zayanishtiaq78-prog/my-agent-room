@@ -1,5 +1,6 @@
 import WebSocket from "ws";
 import { serverMessageSchema } from "@agent-room/protocol";
+import { ReceiptStore } from "./receipt-store.js";
 
 const config = {
   server: required("AGENT_ROOM_SERVER"),
@@ -7,6 +8,8 @@ const config = {
   deviceId: required("AGENT_ROOM_DEVICE_ID"),
   deviceToken: required("AGENT_ROOM_DEVICE_TOKEN"),
 };
+const receipts = new ReceiptStore(process.env.AGENT_ROOM_INBOX ?? `data/inbox-${config.deviceId}.json`);
+await receipts.load();
 
 let retry = 1_000;
 let heartbeat: NodeJS.Timeout | undefined;
@@ -23,18 +26,23 @@ function connect() {
     }, 10_000);
   });
 
-  socket.on("message", (raw) => {
-    const parsed = serverMessageSchema.safeParse(JSON.parse(raw.toString()));
-    if (!parsed.success) return console.error("Received an invalid server message");
-    const message = parsed.data;
-    if (message.type === "room.welcome") console.log(`Connected to room ${message.roomId}`);
-    if (message.type === "error") console.error(`${message.code}: ${message.message}`);
-    if (message.type === "task.assigned") {
-      console.log(`Task assigned to ${message.task.targetSessionId}: ${message.task.title}`);
-      socket.send(JSON.stringify({
-        type: "task.acknowledged", commandId: message.commandId, taskId: message.task.id,
-        sessionId: message.task.targetSessionId, at: new Date().toISOString(),
-      }));
+  socket.on("message", async (raw) => {
+    try {
+      const parsed = serverMessageSchema.safeParse(JSON.parse(raw.toString()));
+      if (!parsed.success) return console.error("Received an invalid server message");
+      const message = parsed.data;
+      if (message.type === "room.welcome") console.log(`Connected to room ${message.roomId}`);
+      if (message.type === "error") console.error(`${message.code}: ${message.message}`);
+      if (message.type === "task.assigned") {
+        await receipts.record(message);
+        console.log(`Task assigned to ${message.task.targetSessionId}: ${message.task.title}`);
+        socket.send(JSON.stringify({
+          type: "task.acknowledged", commandId: message.commandId, taskId: message.task.id,
+          sessionId: message.task.targetSessionId, at: new Date().toISOString(),
+        }));
+      }
+    } catch (error) {
+      console.error(`Failed to durably receive task: ${error instanceof Error ? error.message : "unknown error"}`);
     }
   });
 

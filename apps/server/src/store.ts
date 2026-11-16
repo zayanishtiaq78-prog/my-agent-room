@@ -18,6 +18,7 @@ type TaskRecord = {
   commandId: string;
   title: string;
   description: string;
+  targetDeviceId: string;
   targetSessionId: string;
   status: "assigned" | "acknowledged";
   createdAt: string;
@@ -45,12 +46,16 @@ const now = () => new Date().toISOString();
 
 export class RoomStore {
   private state: State = { rooms: [] };
+  private persistence = Promise.resolve();
 
   constructor(private readonly filePath: string) {}
 
   async load() {
     try {
       this.state = JSON.parse(await readFile(this.filePath, "utf8")) as State;
+      for (const room of this.state.rooms) {
+        for (const device of room.devices) device.status = "offline";
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -114,29 +119,55 @@ export class RoomStore {
     await this.persist();
   }
 
-  async createTask(roomId: string, token: string, input: { title: string; description: string; targetSessionId: string }) {
+  async createTask(roomId: string, token: string, input: {
+    title: string;
+    description: string;
+    targetDeviceId: string;
+    targetSessionId: string;
+  }) {
     const room = this.authenticateAdmin(roomId, token);
-    const target = room.devices.flatMap((device) => device.sessions.map((session) => ({ device, session })))
-      .find(({ session }) => session.id === input.targetSessionId);
-    if (!target) throw new StoreError("unknown_session", "The target session is not registered in this room");
+    const targetDevice = room.devices.find((device) => device.id === input.targetDeviceId);
+    const targetSession = targetDevice?.sessions.find((session) => session.id === input.targetSessionId);
+    if (!targetDevice || !targetSession) {
+      throw new StoreError("unknown_session", "The target device and session pair is not registered in this room");
+    }
     const task: TaskRecord = {
       id: randomUUID(), commandId: randomUUID(), title: input.title, description: input.description,
-      targetSessionId: input.targetSessionId, status: "assigned", createdAt: now(),
+      targetDeviceId: targetDevice.id, targetSessionId: targetSession.id, status: "assigned", createdAt: now(),
     };
     room.tasks.push(task);
-    this.addEvent(room, "task.assigned", { taskId: task.id, commandId: task.commandId, targetSessionId: task.targetSessionId });
+    this.addEvent(room, "task.assigned", {
+      taskId: task.id, commandId: task.commandId,
+      targetDeviceId: task.targetDeviceId, targetSessionId: task.targetSessionId,
+    });
     await this.persist();
-    return { task, deviceId: target.device.id };
+    return { task, deviceId: targetDevice.id };
   }
 
-  async acknowledgeTask(roomId: string, commandId: string) {
+  async acknowledgeTask(roomId: string, deviceId: string, acknowledgement: {
+    commandId: string;
+    taskId: string;
+    sessionId: string;
+  }) {
     const room = this.requireRoom(roomId);
-    const task = room.tasks.find((candidate) => candidate.commandId === commandId);
-    if (!task || task.status === "acknowledged") return;
+    const task = room.tasks.find((candidate) => candidate.commandId === acknowledgement.commandId);
+    if (!task || task.targetDeviceId !== deviceId || task.id !== acknowledgement.taskId
+      || task.targetSessionId !== acknowledgement.sessionId) {
+      throw new StoreError(
+        "unauthorized_acknowledgement",
+        "The acknowledgement does not match a task assigned to this device and session",
+      );
+    }
+    if (task.status === "acknowledged") return;
     task.status = "acknowledged";
     task.acknowledgedAt = now();
-    this.addEvent(room, "task.acknowledged", { taskId: task.id, commandId });
+    this.addEvent(room, "task.acknowledged", { taskId: task.id, commandId: task.commandId, deviceId });
     await this.persist();
+  }
+
+  pendingTasks(roomId: string, deviceId: string) {
+    const room = this.requireRoom(roomId);
+    return room.tasks.filter((task) => task.targetDeviceId === deviceId && task.status === "assigned");
   }
 
   snapshot(roomId: string, token: string) {
@@ -159,10 +190,14 @@ export class RoomStore {
   }
 
   private async persist() {
-    await mkdir(dirname(this.filePath), { recursive: true });
-    const temporaryPath = `${this.filePath}.tmp`;
-    await writeFile(temporaryPath, JSON.stringify(this.state, null, 2));
-    await rename(temporaryPath, this.filePath);
+    const write = this.persistence.then(async () => {
+      await mkdir(dirname(this.filePath), { recursive: true });
+      const temporaryPath = `${this.filePath}.${randomUUID()}.tmp`;
+      await writeFile(temporaryPath, JSON.stringify(this.state, null, 2));
+      await rename(temporaryPath, this.filePath);
+    });
+    this.persistence = write.catch(() => undefined);
+    await write;
   }
 }
 

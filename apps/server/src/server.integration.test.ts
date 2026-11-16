@@ -1,0 +1,180 @@
+import { mkdtemp } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { afterEach, describe, expect, it } from "vitest";
+import type { ServerMessage } from "@agent-room/protocol";
+import { buildApp } from "./index.js";
+
+const openSockets: WebSocket[] = [];
+
+afterEach(() => {
+  for (const socket of openSockets.splice(0)) socket.close();
+});
+
+function messages(socket: WebSocket) {
+  const received: ServerMessage[] = [];
+  socket.addEventListener("message", (event) => received.push(JSON.parse(String(event.data)) as ServerMessage));
+  return {
+    received,
+    async waitFor(type: ServerMessage["type"]) {
+      const existing = received.find((message) => message.type === type);
+      if (existing) return existing;
+      return new Promise<ServerMessage>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error(`Timed out waiting for ${type}`)), 2_000);
+        socket.addEventListener("message", function listener(event) {
+          const message = JSON.parse(String(event.data)) as ServerMessage;
+          if (message.type !== type) return;
+          clearTimeout(timeout);
+          socket.removeEventListener("message", listener);
+          resolve(message);
+        });
+      });
+    },
+  };
+}
+
+async function connect(url: string, credentials: { roomId: string; deviceId: string; deviceToken: string }) {
+  const socket = new WebSocket(url.replace(/^http/, "ws") + "/ws");
+  openSockets.push(socket);
+  const inbox = messages(socket);
+  await new Promise<void>((resolve, reject) => {
+    socket.addEventListener("open", () => resolve(), { once: true });
+    socket.addEventListener("error", () => reject(new Error("WebSocket connection failed")), { once: true });
+  });
+  socket.send(JSON.stringify({ type: "device.hello", ...credentials }));
+  await inbox.waitFor("room.welcome");
+  return { socket, inbox };
+}
+
+describe("two-device federation", () => {
+  it("welcomes two devices and delivers a task only to its device-scoped session", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "agent-room-integration-"));
+    const app = await buildApp(join(directory, "state.json"), { logger: false });
+    const address = await app.listen({ host: "127.0.0.1", port: 0 });
+
+    try {
+      const roomResponse = await fetch(`${address}/api/rooms`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ goal: "Prove federation", ownerName: "Owner" }),
+      });
+      const room = await roomResponse.json() as { roomId: string; joinCode: string; adminToken: string };
+
+      const register = async (name: string) => {
+        const response = await fetch(`${address}/api/rooms/${room.roomId}/devices`, {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            joinCode: room.joinCode, name, ownerName: name,
+            sessions: [{ id: "lead", name: "Lead", role: "lead", runtime: "codex" }],
+          }),
+        });
+        expect(response.status).toBe(201);
+        return response.json() as Promise<{ deviceId: string; deviceToken: string }>;
+      };
+      const deviceA = await register("Device A");
+      const deviceB = await register("Device B");
+      const connectionA = await connect(address, { roomId: room.roomId, ...deviceA });
+      const connectionB = await connect(address, { roomId: room.roomId, ...deviceB });
+
+      const taskResponse = await fetch(`${address}/api/rooms/${room.roomId}/tasks`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${room.adminToken}` },
+        body: JSON.stringify({
+          title: "Device B task", description: "Deliver only to B",
+          targetDeviceId: deviceB.deviceId, targetSessionId: "lead",
+        }),
+      });
+
+      expect(taskResponse.status).toBe(201);
+      const task = await taskResponse.json() as { id: string; commandId: string; targetSessionId: string };
+      const assigned = await connectionB.inbox.waitFor("task.assigned");
+      expect(assigned).toMatchObject({
+        type: "task.assigned",
+        task: { targetDeviceId: deviceB.deviceId, targetSessionId: "lead" },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(connectionA.inbox.received.some((message) => message.type === "task.assigned")).toBe(false);
+
+      connectionA.socket.send(JSON.stringify({
+        type: "task.acknowledged", commandId: task.commandId, taskId: task.id,
+        sessionId: task.targetSessionId, at: new Date().toISOString(),
+      }));
+      await expect(connectionA.inbox.waitFor("error")).resolves.toMatchObject({
+        type: "error", code: "unauthorized_acknowledgement",
+      });
+      const snapshotResponse = await fetch(`${address}/api/rooms/${room.roomId}`, {
+        headers: { authorization: `Bearer ${room.adminToken}` },
+      });
+      const snapshot = await snapshotResponse.json() as { tasks: Array<{ status: string }> };
+      expect(snapshot.tasks[0]?.status).toBe("assigned");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("persists an offline task and replays it with stable IDs when the target reconnects", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "agent-room-integration-"));
+    const filePath = join(directory, "state.json");
+    let app = await buildApp(filePath, { logger: false });
+    let address = await app.listen({ host: "127.0.0.1", port: 0 });
+
+    try {
+      const roomResponse = await fetch(`${address}/api/rooms`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ goal: "Prove replay", ownerName: "Owner" }),
+      });
+      const room = await roomResponse.json() as { roomId: string; joinCode: string; adminToken: string };
+      const deviceResponse = await fetch(`${address}/api/rooms/${room.roomId}/devices`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          joinCode: room.joinCode, name: "Offline Device B", ownerName: "Owner B",
+          sessions: [{ id: "lead", name: "Lead", role: "lead", runtime: "codex" }],
+        }),
+      });
+      const deviceB = await deviceResponse.json() as { deviceId: string; deviceToken: string };
+
+      const taskResponse = await fetch(`${address}/api/rooms/${room.roomId}/tasks`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${room.adminToken}` },
+        body: JSON.stringify({
+          title: "Offline task", description: "Replay after connect",
+          targetDeviceId: deviceB.deviceId, targetSessionId: "lead",
+        }),
+      });
+      const persisted = await taskResponse.json() as { id: string; commandId: string };
+
+      const connectionB = await connect(address, { roomId: room.roomId, ...deviceB });
+      const replayed = await connectionB.inbox.waitFor("task.assigned");
+      expect(replayed).toMatchObject({
+        type: "task.assigned", commandId: persisted.commandId,
+        task: { id: persisted.id, targetDeviceId: deviceB.deviceId, targetSessionId: "lead" },
+      });
+
+      connectionB.socket.send(JSON.stringify({
+        type: "task.acknowledged", commandId: persisted.commandId, taskId: persisted.id,
+        sessionId: "lead", at: new Date().toISOString(),
+      }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      connectionB.socket.close();
+      await new Promise((resolve) => connectionB.socket.addEventListener("close", resolve, { once: true }));
+      await app.close();
+
+      app = await buildApp(filePath, { logger: false });
+      address = await app.listen({ host: "127.0.0.1", port: 0 });
+      const restartedSnapshotResponse = await fetch(`${address}/api/rooms/${room.roomId}`, {
+        headers: { authorization: `Bearer ${room.adminToken}` },
+      });
+      const restartedSnapshot = await restartedSnapshotResponse.json() as {
+        devices: Array<{ id: string; status: string }>;
+        tasks: Array<{ id: string; status: string }>;
+      };
+      expect(restartedSnapshot.devices.find((device) => device.id === deviceB.deviceId)?.status).toBe("offline");
+      expect(restartedSnapshot.tasks[0]).toMatchObject({ id: persisted.id, status: "acknowledged" });
+
+      const reconnected = await connect(address, { roomId: room.roomId, ...deviceB });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(reconnected.inbox.received.some((message) => message.type === "task.assigned")).toBe(false);
+    } finally {
+      await app.close();
+    }
+  });
+});

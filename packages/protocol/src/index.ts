@@ -19,12 +19,23 @@ export const registerDeviceRequestSchema = z.object({
   joinCode: z.string().length(6),
   name: z.string().min(1).max(80),
   ownerName: z.string().min(1).max(80),
-  sessions: z.array(agentSessionSchema).min(1).max(20),
+  sessions: z.array(agentSessionSchema).min(1).max(20).superRefine((sessions, context) => {
+    const sessionIds = new Set<string>();
+    for (const [index, session] of sessions.entries()) {
+      if (sessionIds.has(session.id)) {
+        context.addIssue({
+          code: "custom", path: [index, "id"], message: "Session IDs must be unique within a device",
+        });
+      }
+      sessionIds.add(session.id);
+    }
+  }),
 });
 
 export const createTaskRequestSchema = z.object({
   title: z.string().min(1).max(160),
   description: z.string().min(1).max(8_000),
+  targetDeviceId: z.string().uuid(),
   targetSessionId: z.string().min(1),
 });
 
@@ -58,6 +69,7 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
       id: z.string().uuid(),
       title: z.string(),
       description: z.string(),
+      targetDeviceId: z.string().uuid(),
       targetSessionId: z.string(),
     }),
   }),
