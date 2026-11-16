@@ -90,8 +90,8 @@ The first real test is using Agent Room to build our actual hackathon project. S
 
 See [PRODUCT.md](docs/PRODUCT.md), [ROADMAP.md](docs/ROADMAP.md), and [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-For the local builder-team workflow, see [Using BoringOS to build Agent Room](docs/BORINGOS_BUILDER.md).
-
 ## Current implementation milestone
 
-Implementation has started with the cross-device transport boundary: a room server, shared protocol package, and outbound device connector. The first proof is one authenticated room delivering a task to an explicitly authorized session on another device and preserving the acknowledgement in durable room state.
+Implementation focuses on the cross-device transport boundary: a room server, shared protocol package, and outbound device connector. The Phase 1 proof is one authenticated room delivering a task to an explicitly authorized device-scoped session, replaying it after an offline period, and preserving an authorized idempotent acknowledgement in durable room state.
+
+See the [delivery roadmap](docs/ROADMAP.md), [Phase 1 issue contract](docs/PHASE1_ISSUE_CONTRACT.md), and [two-device demo](docs/PHASE1_DEMO.md).

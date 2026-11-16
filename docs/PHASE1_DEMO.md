@@ -1,0 +1,79 @@
+# Phase 1 two-device demo
+
+This demo uses two connector processes as separate devices. Device A also holds the room owner token and submits work over HTTP. Each connector writes assignments to its device-specific local inbox before acknowledging durable receipt; it does not invoke a coding agent or claim work completion.
+
+## One-time setup
+
+From the repository root:
+
+```sh
+export npm_config_cache=/private/tmp/agent-room-npm-cache
+npm exec --yes --package=pnpm@10.28.2 -- pnpm install --frozen-lockfile
+```
+
+The commands below assume `jq` is available and use `http://127.0.0.1:8787`.
+
+## 1. Start the server
+
+```sh
+export npm_config_cache=/private/tmp/agent-room-npm-cache
+export AGENT_ROOM_DATA=/private/tmp/agent-room-demo/state.json
+npm exec --yes --package=pnpm@10.28.2 -- pnpm dev:server
+```
+
+## 2. Create the room and register two devices
+
+In another terminal:
+
+```sh
+SERVER=http://127.0.0.1:8787
+ROOM=$(curl -fsS -X POST "$SERVER/api/rooms" -H 'content-type: application/json' \
+  -d '{"goal":"Prove two-device federation","ownerName":"Device A owner"}')
+ROOM_ID=$(echo "$ROOM" | jq -r .roomId)
+JOIN_CODE=$(echo "$ROOM" | jq -r .joinCode)
+ADMIN_TOKEN=$(echo "$ROOM" | jq -r .adminToken)
+
+DEVICE_A=$(curl -fsS -X POST "$SERVER/api/rooms/$ROOM_ID/devices" -H 'content-type: application/json' \
+  -d "{\"joinCode\":\"$JOIN_CODE\",\"name\":\"Device A\",\"ownerName\":\"Owner A\",\"sessions\":[{\"id\":\"lead\",\"name\":\"Lead\",\"role\":\"lead\",\"runtime\":\"codex\"}]}")
+DEVICE_B=$(curl -fsS -X POST "$SERVER/api/rooms/$ROOM_ID/devices" -H 'content-type: application/json' \
+  -d "{\"joinCode\":\"$JOIN_CODE\",\"name\":\"Device B\",\"ownerName\":\"Owner B\",\"sessions\":[{\"id\":\"lead\",\"name\":\"Lead\",\"role\":\"lead\",\"runtime\":\"codex\"}]}")
+
+DEVICE_A_ID=$(echo "$DEVICE_A" | jq -r .deviceId)
+DEVICE_A_TOKEN=$(echo "$DEVICE_A" | jq -r .deviceToken)
+DEVICE_B_ID=$(echo "$DEVICE_B" | jq -r .deviceId)
+DEVICE_B_TOKEN=$(echo "$DEVICE_B" | jq -r .deviceToken)
+```
+
+## 3. Start both connectors
+
+Run Device A in a third terminal:
+
+```sh
+AGENT_ROOM_SERVER="$SERVER" AGENT_ROOM_ID="$ROOM_ID" \
+AGENT_ROOM_DEVICE_ID="$DEVICE_A_ID" AGENT_ROOM_DEVICE_TOKEN="$DEVICE_A_TOKEN" \
+AGENT_ROOM_INBOX=/private/tmp/agent-room-demo/device-a-inbox.json \
+npm exec --yes --package=pnpm@10.28.2 -- pnpm dev:node
+```
+
+Run Device B in a fourth terminal with the same command but the Device B ID and token, and use `AGENT_ROOM_INBOX=/private/tmp/agent-room-demo/device-b-inbox.json`. Both print a welcome. Export the variables again in each terminal if they are not shared by the shell.
+
+## 4. Submit targeted work from Device A's owner
+
+```sh
+curl -fsS -X POST "$SERVER/api/rooms/$ROOM_ID/tasks" \
+  -H 'content-type: application/json' -H "authorization: Bearer $ADMIN_TOKEN" \
+  -d "{\"title\":\"Federated task\",\"description\":\"Receipt proof only\",\"targetDeviceId\":\"$DEVICE_B_ID\",\"targetSessionId\":\"lead\"}" | jq
+```
+
+Only Device B prints the assignment. Its connector immediately sends `task.acknowledged`. Confirm the durable state:
+
+```sh
+curl -fsS "$SERVER/api/rooms/$ROOM_ID" -H "authorization: Bearer $ADMIN_TOKEN" \
+  | jq '{devices, tasks, acknowledgementEvents: [.events[] | select(.type == "task.acknowledged")]}'
+```
+
+## 5. Optional offline/restart proof
+
+Stop Device B, submit another task, and restart Device B. The same task and command IDs replay, then acknowledge once. Restart the server with the same `AGENT_ROOM_DATA`: devices initially appear offline, acknowledged work remains acknowledged, and it is not replayed on reconnect.
+
+Expected elapsed time after setup: under five minutes.
