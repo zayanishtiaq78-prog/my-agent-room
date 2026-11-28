@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -5,6 +6,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { CodexError, runCodex } from "@agent-room/protocol/codex";
 import { workerReadinessProof, type ServerMessage } from "@agent-room/protocol";
+
+import type { Submission } from "./receipt-store.js";
 
 export type Assignment = Extract<ServerMessage, { type: "task.assigned" }>;
 
@@ -31,11 +34,18 @@ export function roomClient(server: string, roomId: string, token: string, device
   };
 }
 
-export async function checkout(repository: string) {
+function repositoryUrl(repository: string) {
   const remote = new URL(repository);
-  if (remote.protocol !== "https:" || remote.username || remote.password) throw new Error("Expected a credential-free HTTPS Git URL");
+  if (remote.protocol !== "https:" || remote.username || remote.password || remote.search || remote.hash) {
+    throw new Error("Expected a credential-free HTTPS Git URL");
+  }
+  return remote.href;
+}
+
+export async function checkout(repository: string) {
+  const remote = repositoryUrl(repository);
   const directory = await mkdtemp(join(tmpdir(), "agent-room-"));
-  await git(directory, "clone", "--", remote.href, ".");
+  await git(directory, "clone", "--", remote, ".");
   return directory;
 }
 
@@ -44,6 +54,26 @@ export async function git(directory: string, ...args: string[]) {
     cwd: directory, env: environment, timeout: 120_000, maxBuffer: 2_000_000,
   });
   return stdout.trim();
+}
+
+export async function checkRepository(repository: string, write: boolean, cwd = process.cwd()) {
+  const remote = repositoryUrl(repository);
+  const command = (...args: string[]) => execute("git", args, {
+    cwd, env: { ...environment, GIT_TERMINAL_PROMPT: "0" }, timeout: 15_000,
+  });
+  try {
+    await command("ls-remote", "--exit-code", "--", remote, "HEAD");
+  } catch {
+    throw new Error("Git read preflight failed. Check repository access and ensure it has an initial commit.");
+  }
+  if (write) {
+    try {
+      await command("push", "--dry-run", "--no-verify", "--porcelain", "--",
+        remote, `HEAD:refs/heads/agent-room/preflight/${randomUUID()}`);
+    } catch {
+      throw new Error("Git push preflight failed. Check write access and your Git credentials for the shared repository.");
+    }
+  }
 }
 
 export async function probeWorker(executable: string, nonce: string) {
@@ -87,17 +117,17 @@ export async function runAssignment(
   assignment: Assignment,
   adapter: string | undefined,
   request: ReturnType<typeof roomClient>,
-  submissions: { get(commandId: string): { commit: string; summary: string } | undefined; save(commandId: string, value: { commit: string; summary: string }): Promise<void> },
+  submissions: { get(commandId: string): Submission | undefined; save(commandId: string, value: Submission): Promise<void> },
 ) {
   const { task } = assignment;
   const report = (status: string, summary: string, commit?: string) =>
     request(`/tasks/${task.id}/progress`, { status, summary, commit, commandId: assignment.commandId });
   const previous = submissions.get(assignment.commandId);
   if (previous) {
-    await report("review", previous.summary, previous.commit);
+    await deliverSubmission(assignment, previous, request);
     return;
   }
-  let submission: { commit: string; summary: string };
+  let submission: Submission;
   try {
     if (!task.repository || !task.branch) throw new Error("Task needs a repository and feature branch");
     await report("coding", "Preparing the assigned feature branch");
@@ -162,41 +192,64 @@ export async function runAssignment(
       clearInterval(timer);
     }
     if (control.signal.aborted) return;
-    if (outcome === "token_exhausted") {
-      let commit: string | undefined;
-      try {
-        commit = await saveWork(directory, task.branch, "Checkpoint before agent handoff");
-        await report("coding", "Publishing a checkpoint before handoff");
-        await git(directory, "push", "origin", `HEAD:refs/heads/${task.branch}`);
-      } catch (error) {
-        console.error("Could not publish handoff checkpoint:", error);
-        commit = undefined;
-      }
+    const handoff = outcome === "token_exhausted";
+    let commit: string;
+    try {
+      commit = await saveWork(directory, task.branch, handoff ? "Checkpoint before agent handoff" : task.title);
+    } catch (error) {
+      if (!handoff) throw error;
+      console.error("Could not create handoff checkpoint:", error);
       await request(`/tasks/${task.id}/handoff`, {
-        commandId: assignment.commandId,
-        summary: commit ? "Resume from the saved Git checkpoint." : "No new checkpoint was pushed. Resume from the last available work.",
-        commit,
+        commandId: assignment.commandId, summary: "No new checkpoint was created. Resume from the last available work.",
       });
       return;
     }
-    const commit = await saveWork(directory, task.branch, task.title);
-    await report("coding", "Publishing the feature branch for host validation");
-    try {
-      await git(directory, "push", "origin", `HEAD:refs/heads/${task.branch}`);
-    } catch (error) {
-      console.error("Git push failed:", error);
-      throw new Error("Git push failed. Check write access, branch rules, or a conflicting update. Local changes were kept.");
-    }
-    submission = { commit, summary };
+    submission = { commit, directory, summary: handoff ? "Resume from the saved Git checkpoint." : summary, handoff };
   } catch (error) {
     console.error(error);
-    const summary = error instanceof CodexError || (error instanceof Error && /^(Git push failed|The checkout still has unresolved)/.test(error.message))
+    const summary = error instanceof CodexError || (error instanceof Error && /^The checkout still has unresolved/.test(error.message))
       ? error.message : "Local execution failed. Check the connector logs.";
     await report("blocked", summary);
     return;
   }
+  // Journal the exact commit before any remote side effect. A retry can then
+  // confirm the remote head and report without running the worker again.
   await submissions.save(assignment.commandId, submission);
-  await report("review", submission.summary, submission.commit);
+  await deliverSubmission(assignment, submission, request);
+}
+
+export async function deliverSubmission(
+  { task, commandId }: Assignment,
+  submission: Submission,
+  request: ReturnType<typeof roomClient>,
+) {
+  const path = `/tasks/${task.id}`;
+  if (submission.directory) {
+    if (!task.repository || !task.branch) throw new Error("The saved submission has no repository or branch");
+    const ref = `refs/heads/${task.branch}`;
+    const repository = repositoryUrl(task.repository);
+    const remoteMatches = async () => (await git(process.cwd(), "ls-remote", "--heads", "--", repository, ref))
+      .split("\t")[0] === submission.commit;
+    if (!await remoteMatches()) {
+      await request(path + "/progress", { status: "coding", commandId, summary: "Publishing the saved feature branch" });
+      // Push the journaled SHA even if the local checkout's HEAD has changed.
+      try {
+        await git(submission.directory, "push", "--", repository, `${submission.commit}:${ref}`);
+      } catch (error) {
+        if (!submission.handoff) throw error;
+        // Only omit the checkpoint after the remote confirms the push did not land.
+        if (!await remoteMatches()) {
+          await request(path + "/handoff", { commandId, summary: "No new checkpoint was pushed. Resume from the last available work." });
+          return;
+        }
+      }
+    }
+  }
+  if (submission.handoff) {
+    await request(path + "/handoff", { commandId, commit: submission.commit, summary: submission.summary });
+  } else {
+    await request(path + "/progress", { status: "review", commandId, commit: submission.commit, summary: submission.summary });
+  }
 }
 
 async function saveWork(directory: string, branch: string, message: string) {

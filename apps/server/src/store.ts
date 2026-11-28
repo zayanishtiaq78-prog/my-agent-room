@@ -73,7 +73,7 @@ export const defaultDisconnectGraceMs = 30_000;
 export class RoomStore {
   private state: State = { rooms: [] };
   private persistence = Promise.resolve();
-  private readonly mainAgents = new Map<string, { instance: string; expires: number }>();
+  private readonly mainAgents = new Map<string, { instance: string; machineId: string; expires: number }>();
 
   constructor(private readonly filePath: string, private readonly disconnectGraceMs = defaultDisconnectGraceMs) {}
 
@@ -140,7 +140,7 @@ export class RoomStore {
     if (!machineId) {
       throw new StoreError("worker_required", "Start a local worker with access to the shared repository");
     }
-    if (room.hostMachineId === machineId) {
+    if ((this.activeMain(roomId)?.machineId ?? room.hostMachineId) === machineId) {
       throw new StoreError("host_machine", "The host computer already runs the orchestrator");
     }
     if (device.machineId && device.machineId !== machineId) {
@@ -157,21 +157,20 @@ export class RoomStore {
   }
 
   mainAgent(roomId: string, token: string, instance: string, machineId: string, action: "ready" | "stop") {
-    const room = this.authenticateAdmin(roomId, token);
-    if (room.hostMachineId && room.hostMachineId !== machineId) {
-      throw new StoreError("main_agent_wrong_device", "Start the main agent on the computer running the room server");
-    }
+    this.authenticateAdmin(roomId, token);
     const active = this.activeMain(roomId);
     if (action === "stop") {
-      if (active?.instance === instance) this.mainAgents.delete(roomId);
+      if (active?.instance === instance && active.machineId === machineId) this.mainAgents.delete(roomId);
       return;
     }
-    if (active && active.instance !== instance) throw new StoreError("main_agent_running", "This room already has an active main agent");
-    this.mainAgents.set(roomId, { instance, expires: Date.now() + 25_000 });
+    if (active && (active.instance !== instance || active.machineId !== machineId)) throw new StoreError("main_agent_running", "This room already has an active main agent");
+    this.mainAgents.set(roomId, { instance, machineId, expires: Date.now() + 25_000 });
   }
 
-  requireMainAgent(roomId: string) {
-    if (!this.activeMain(roomId)) throw new StoreError("main_agent_not_ready", "Start the host’s main agent first");
+  requireMainAgent(roomId: string, instance?: string) {
+    const active = this.activeMain(roomId);
+    if (instance && active?.instance !== instance) throw new StoreError("unauthorized_main_agent", "The main agent lease is no longer active");
+    if (!active) throw new StoreError("main_agent_not_ready", "Start the host’s main agent first");
   }
 
   async startCall(roomId: string, token: string) {

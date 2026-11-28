@@ -114,3 +114,10 @@ branches. One submission failed a fixture test, was revised, and passed.
 The default branch changed only after the host authorized that exact commit.
 The run used a temporary Git remote. The integration suite also covers
 host loopback setup, contributor terminal setup, and disconnect reassignment.
+
+The connector regression run used two simulated contributors and a room
+server without a Codex executable. The host connector drafted the roadmap
+and the contributors submitted separate branches. After both connectors
+stopped, the call stayed visible in read-only mode. Restarting one connector
+restored chat without rejoining the lobby. A separate run confirmed the
+bounded readiness probe with the signed-in Codex CLI.

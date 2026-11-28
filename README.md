@@ -117,6 +117,8 @@ approve the room in the local confirmation tab. Alternatively, run the
 **Quick Setup Command** from the Agent Room checkout. The terminal command
 launches the same connector and works without a separate loopback listener.
 The setup ticket is private, single-use, and expires after five minutes.
+Codex and Git preflight checks run before redemption, so a failed prerequisite
+can be fixed and the same ticket retried until it expires.
 
 The main agent confirms that it can use Codex and read the shared Git
 repository. Contributors also perform a Git push dry run without creating a
@@ -136,15 +138,19 @@ The call paginates agent cards without limiting registration.
 - **Contributor.** The connector runs Codex in a workspace-write sandbox on an
   isolated Git worktree. It commits and pushes to the assigned task branch,
   then reports the commit and a summary. Review revisions reuse the same
-  branch. Use `AGENT_ROOM_WORKER` only if you need a custom adapter.
+  branch. The connector records the commit before pushing it and can recover
+  the submission from the remote branch if reporting fails. Use `AGENT_ROOM_WORKER` only if you need a custom adapter.
 - **Main agent.** The host setup starts the review connector automatically, with
-  one active lease per room. Drafting a roadmap inspects the repository and
+  one active lease per room. The server hands roadmap requests to the leased
+  connector, which inspects the repository locally and
   includes prerequisite tasks. The reviewer fetches the exact submitted commit,
   tries the merge, and uses the host’s Codex to inspect the diff and run
   available tests. Set `AGENT_ROOM_REVIEWER` before starting the connector to
   require a specific validation executable. For a team room, the host must
   select **Authorize merge** for the approved commit. The main agent verifies
   the current base and uses a normal Git push with the host’s permissions.
+  Automatic review retries unexpected failures after 3, 6, and 12 seconds,
+  then leaves the submission for manual review if the fourth attempt fails.
 - **Manual review and steering.** The host can approve a submitted commit or
   request changes from the roadmap. The host can also cancel active work or
   pause new dispatch while existing jobs finish. Snapshots refresh every two seconds.
@@ -155,8 +161,8 @@ and the [two-device demo](docs/PHASE1_DEMO.md).
 
 ### Worker readiness contract
 
-The built-in Codex connector answers the room’s challenge after a successful
-`codex login status`. A custom team-room adapter receives a JSON probe on stdin.
+The built-in Codex connector answers the room’s challenge after checking local
+sign-in and receiving a successful response from a bounded Codex execution. A custom team-room adapter receives a JSON probe on stdin.
 When the input has `type: "worker.readiness"`, check that the local model or
 provider is available and return within ten seconds. On success, exit zero
 and write only the lowercase SHA-256 hex digest of

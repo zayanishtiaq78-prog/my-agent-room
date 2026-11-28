@@ -7,11 +7,11 @@ import { z } from "zod";
 import {
   createRoomRequestSchema, createTaskRequestSchema, deviceMessageSchema, registerDeviceRequestSchema,
   chatRequestSchema, executionRequestSchema, handoffRequestSchema, progressRequestSchema, reviewRequestSchema, roadmapRequestSchema,
-  type DeviceMessage, workerReadinessProof, type ServerMessage,
+  type DeviceMessage, workerReadinessProof, type ServerMessage, roadmapSchema, type Roadmap,
 } from "@agent-room/protocol";
 import { defaultDisconnectGraceMs, RoomStore, StoreError, type TaskRecord } from "./store.js";
 
-import { planProject } from "./planner.js";
+import { templateRoadmap } from "./planner.js";
 
 export async function buildApp(
   filePath = process.env.AGENT_ROOM_DATA ?? "data/state.json",
@@ -22,7 +22,13 @@ export async function buildApp(
   await store.load();
   const app = Fastify(options);
   await app.register(websocket, { options: { maxPayload: 16 * 1024 } });
-  const activePlans = new Set<string>();
+  type PlanResult = { roadmap: Roadmap } | { error: string };
+  const activePlans = new Map<string, {
+    id: string; prompt: string; repository: string; instance?: string; finish(result: PlanResult): void;
+  }>();
+  app.addHook("preClose", async () => {
+    for (const plan of activePlans.values()) plan.finish({ error: "The room server stopped while planning" });
+  });
   const setups = new Map<string, { roomId: string; token: string; deviceId: string | undefined; expires: number }>();
   const sockets = new Map<string, Set<{ readyState: number; send(data: string): void }>>();
   const sendTask = (task: TaskRecord) => {
@@ -104,14 +110,28 @@ export async function buildApp(
     return reply.header("Cache-Control", "no-store").send({ ticket });
   });
 
-  app.post("/api/setup/redeem", async (request, reply) => {
-    const { ticket } = z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(request.body);
+  const setupBody = z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
+  function readSetup(ticket: string) {
     const setup = setups.get(ticket);
-    setups.delete(ticket);
-    if (!setup || setup.expires <= Date.now()) throw new StoreError("unauthorized_setup", "Setup expired or was already used. Copy a fresh command from the room.");
-    if (setup.deviceId) store.authenticateDevice(setup.roomId, setup.deviceId, setup.token);
-    else store.authenticateAdmin(setup.roomId, setup.token);
+    if (!setup || setup.expires <= Date.now()) {
+      setups.delete(ticket);
+      throw new StoreError("unauthorized_setup", "Setup expired or was already used. Copy a fresh command from the room.");
+    }
     const { roomId, deviceId, token } = setup;
+    const room = deviceId ? store.authenticateDevice(roomId, deviceId, token).room : store.authenticateAdmin(roomId, token);
+    return { roomId, deviceId, token, repository: room.repository };
+  }
+
+  app.post("/api/setup/inspect", async (request, reply) => {
+    const { ticket } = setupBody.parse(request.body);
+    const { deviceId, repository } = readSetup(ticket);
+    return reply.header("Cache-Control", "no-store").send({ contributor: Boolean(deviceId), repository });
+  });
+
+  app.post("/api/setup/redeem", async (request, reply) => {
+    const { ticket } = setupBody.parse(request.body);
+    const { roomId, deviceId, token } = readSetup(ticket);
+    setups.delete(ticket);
     return reply.header("Cache-Control", "no-store").send({ roomId, deviceId, token });
   });
 
@@ -133,20 +153,47 @@ export async function buildApp(
   app.post<{ Params: { roomId: string } }>("/api/rooms/:roomId/roadmap", async (request) => {
     const token = bearer(request.headers.authorization);
     const room = store.authenticateAdmin(request.params.roomId, token);
-    if (room.lobby && !room.callStartedAt) {
-      throw new StoreError("call_not_started", "Start the call from the lobby first");
-    }
-    if (room.lobby) store.requireMainAgent(room.id);
     const { prompt } = roadmapRequestSchema.parse(request.body);
+    if (!room.lobby) return store.saveRoadmap(room.id, token, prompt, templateRoadmap(prompt));
+    if (!room.callStartedAt) throw new StoreError("call_not_started", "Start the call from the lobby first");
+    store.requireMainAgent(room.id);
+    const repository = room.repository;
+    if (!repository) throw new StoreError("repository_required", "The room has no shared repository");
     if (activePlans.has(room.id)) throw new StoreError("planning_in_progress", "The main agent is already drafting this roadmap");
-    activePlans.add(room.id);
+    let timeout: NodeJS.Timeout | undefined;
+    const result = new Promise<PlanResult>((finish) => {
+      timeout = setTimeout(() => finish({ error: "The main agent did not finish the roadmap in time. Check the host connector and try again." }), 125_000);
+      activePlans.set(room.id, { id: randomUUID(), prompt, repository, finish });
+    });
     try {
-      const roadmap = await planProject(prompt, room.lobby, room.repository);
-      if (room.lobby) store.requireMainAgent(room.id);
-      return await store.saveRoadmap(room.id, token, prompt, roadmap);
+      const outcome = await result;
+      if ("error" in outcome) throw new StoreError("codex_planning_failed", outcome.error);
+      return await store.saveRoadmap(room.id, token, prompt, outcome.roadmap);
     } finally {
+      clearTimeout(timeout);
       activePlans.delete(room.id);
     }
+  });
+
+  app.post<{ Params: { roomId: string } }>("/api/rooms/:roomId/main-agent/roadmap", async (request) => {
+    const room = store.authenticateAdmin(request.params.roomId, bearer(request.headers.authorization));
+    const input = z.discriminatedUnion("action", [
+      z.object({ action: z.literal("claim"), instance: z.uuid() }),
+      z.object({ action: z.literal("complete"), instance: z.uuid(), id: z.uuid(),
+        result: z.union([z.object({ roadmap: roadmapSchema }), z.object({ error: z.string().trim().min(1).max(1000) })]) }),
+    ]).parse(request.body);
+    store.requireMainAgent(room.id, input.instance);
+    const job = activePlans.get(room.id);
+    if (input.action === "claim") {
+      if (!job) return { job: null };
+      job.instance = input.instance;
+      return { job: { id: job.id, prompt: job.prompt, repository: job.repository } };
+    }
+    if (!job || job.id !== input.id || job.instance !== input.instance) {
+      throw new StoreError("stale_plan", "This roadmap request is no longer active");
+    }
+    job.finish(input.result);
+    return { ok: true };
   });
 
   app.post<{ Params: { roomId: string } }>("/api/rooms/:roomId/execution", async (request) => {
@@ -261,8 +308,8 @@ export async function buildApp(
           if (room.lobby) {
             if (!message.machineId) throw new StoreError("worker_required", "Connect using a local worker and a machine ID");
             const nonce = randomUUID();
-            challenge = { hello: message, nonce, expiresAt: Date.now() + 15_000 };
-            armDeadline(15_000);
+            challenge = { hello: message, nonce, expiresAt: Date.now() + 25_000 };
+            armDeadline(25_000);
             socket.send(JSON.stringify({ type: "worker.challenge", nonce } satisfies ServerMessage));
           } else {
             await admit(message, false);

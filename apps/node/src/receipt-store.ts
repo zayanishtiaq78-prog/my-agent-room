@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import type { ServerMessage } from "@agent-room/protocol";
 
 type Assignment = Extract<ServerMessage, { type: "task.assigned" }>;
-type Submission = { commit: string; summary: string };
+export type Submission = { commit: string; summary: string; directory?: string; handoff?: boolean };
 type ReceiptState = { assignments: Assignment[]; submissions?: Record<string, Submission> };
 
 export class ReceiptStore {

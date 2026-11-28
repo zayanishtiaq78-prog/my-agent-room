@@ -68,3 +68,9 @@ export async function runCodex(prompt: string, options: {
     await rm(scratch, { recursive: true, force: true });
   }
 }
+
+export async function probeCodex() {
+  await checkCodex();
+  const reply = await runCodex("Reply READY. Do not use any tools.", { timeout: 15_000 });
+  if (reply !== "READY") throw new CodexError("Codex did not return the expected readiness response.");
+}

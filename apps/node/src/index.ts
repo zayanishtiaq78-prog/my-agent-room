@@ -1,12 +1,11 @@
-import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import { constants } from "node:fs";
 import { availableParallelism } from "node:os";
 import { isAbsolute } from "node:path";
 import WebSocket from "ws";
-import { checkCodex } from "@agent-room/protocol/codex";
+import { probeCodex } from "@agent-room/protocol/codex";
 import { localMachineId, serverMessageSchema, workerReadinessProof } from "@agent-room/protocol";
-import { git, probeWorker, roomClient, runAssignment, type Assignment } from "./workflow.js";
+import { checkRepository, probeWorker, roomClient, runAssignment, type Assignment } from "./workflow.js";
 import { ReceiptStore } from "./receipt-store.js";
 
 const config = {
@@ -61,6 +60,7 @@ async function recover() {
 
 let retry = 1_000;
 let heartbeat: NodeJS.Timeout | undefined;
+let recovery: NodeJS.Timeout | undefined;
 
 function launchError(error: unknown) {
   const message = error instanceof Error ? error.message : "The connector could not start";
@@ -78,14 +78,7 @@ async function connect() {
         if (!isAbsolute(adapter)) throw new Error("AGENT_ROOM_WORKER must be an absolute executable path");
         await access(adapter, constants.X_OK);
       }
-      const refs = await git(process.cwd(), "ls-remote", "--exit-code", "--", room.repository, "HEAD");
-      if (!refs) throw new Error("The shared repository needs an initial commit");
-      try {
-        await git(process.cwd(), "push", "--dry-run", "--no-verify", "--porcelain", "--",
-          room.repository, `HEAD:refs/heads/agent-room/preflight/${randomUUID()}`);
-      } catch (error) {
-        throw new Error("Git push preflight failed. Check write access and your Git credentials for the shared repository.", { cause: error });
-      }
+      await checkRepository(room.repository, true);
       machineId = await localMachineId();
       workerEnabled = true;
     }
@@ -114,7 +107,7 @@ async function connect() {
           return;
         }
         try {
-          const proof = adapter ? await probeWorker(adapter, message.nonce) : await checkCodex().then(() => workerReadinessProof(message.nonce));
+          const proof = adapter ? await probeWorker(adapter, message.nonce) : await probeCodex().then(() => workerReadinessProof(message.nonce));
           if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "worker.readiness", proof }));
         } catch (error) {
           launchError(error);
@@ -129,7 +122,10 @@ async function connect() {
         retry = 1_000;
         if (process.connected) process.send?.({ type: "agent-room.ready" });
         console.log(`Connected to room ${message.roomId}`);
-        if (workerEnabled) await recover();
+        if (workerEnabled) {
+          recovery = setInterval(() => void recover().catch(console.error), 15_000);
+          await recover();
+        }
       }
       if (message.type === "error") {
         if (["host_machine", "machine_registered", "agent_already_running", "worker_required", "invalid_worker_proof", "unauthorized_device"].includes(message.code)) {
@@ -155,6 +151,7 @@ async function connect() {
 
   socket.on("close", () => {
     if (heartbeat) clearInterval(heartbeat);
+    if (recovery) clearInterval(recovery);
     scheduleReconnect();
   });
 

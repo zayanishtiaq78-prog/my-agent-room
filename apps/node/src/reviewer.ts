@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { localMachineId } from "@agent-room/protocol";
-import { checkCodex, runCodex } from "@agent-room/protocol/codex";
+import { localMachineId, type Roadmap } from "@agent-room/protocol";
+import { CodexError, probeCodex, runCodex } from "@agent-room/protocol/codex";
 import { setTimeout } from "node:timers/promises";
-import { checkout, git, roomClient, runAdapter } from "./workflow.js";
+import { planProject } from "./planner.js";
+import { ReviewRetry } from "./review-retry.js";
+import { checkRepository, checkout, git, roomClient, runAdapter } from "./workflow.js";
 
 const { AGENT_ROOM_SERVER, AGENT_ROOM_ID, AGENT_ROOM_OWNER_TOKEN, AGENT_ROOM_REVIEWER } = process.env;
 if (!AGENT_ROOM_SERVER || !AGENT_ROOM_ID || !AGENT_ROOM_OWNER_TOKEN) {
@@ -16,10 +18,9 @@ const lease = (action: "ready" | "stop" = "ready") => request("/main-agent", { i
 try {
   const room = await request() as { repository?: string; lobby?: boolean };
   if (!room.repository) throw new Error("The room has no shared repository");
-  await git(process.cwd(), "ls-remote", "--exit-code", "--", room.repository, "HEAD");
+  await checkRepository(room.repository, false);
   if (room.lobby || !AGENT_ROOM_REVIEWER) {
-    await checkCodex();
-    await runCodex("Reply READY. Do not use any tools.", { timeout: 25_000 });
+    await probeCodex();
   }
   await lease();
   if (process.connected) process.send?.({ type: "agent-room.ready" });
@@ -45,15 +46,45 @@ const heartbeat = setInterval(async () => {
     renewing = false;
   }
 }, 7000);
+let planning = false;
+let completedPlan: { id: string; result: { roadmap: Roadmap } | { error: string } } | undefined;
+async function pollPlan() {
+  if (planning || !leaseActive) return;
+  planning = true;
+  try {
+    const { job } = await request("/main-agent/roadmap", { action: "claim", instance }) as {
+      job: { id: string; prompt: string; repository: string } | null;
+    };
+    if (!job) { completedPlan = undefined; return; }
+    if (completedPlan?.id !== job.id) {
+      try {
+        completedPlan = { id: job.id, result: { roadmap: await planProject(job.prompt, job.repository) } };
+      } catch (error) {
+        console.error("Roadmap planning failed:", error);
+        completedPlan = { id: job.id, result: { error: error instanceof CodexError
+          || (error instanceof Error && error.message.startsWith("The host could not clone"))
+          ? error.message : "Codex did not return a valid roadmap. Try drafting it again." } };
+      }
+    }
+    await request("/main-agent/roadmap", { action: "complete", instance, ...completedPlan });
+  } catch (error) {
+    console.error("Roadmap delivery failed:", error);
+  } finally {
+    planning = false;
+  }
+}
+const planningPoll = setInterval(() => void pollPlan(), 2000);
+
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {
     clearInterval(heartbeat);
+    clearInterval(planningPoll);
     await lease("stop").catch(console.error);
     process.exit(0);
   });
 }
 
-type Submission = { id: string; title: string; status: string; branch?: string; commit?: string; mergeAuthorized?: string };
+type Submission = { id: string; commandId: string; title: string; status: string; branch?: string; commit?: string; mergeAuthorized?: string };
 
 async function review(repository: string, task: Submission, adapter?: string, legacyAutoMerge = false) {
   if (!task.branch || !task.commit) return;
@@ -149,21 +180,27 @@ async function review(repository: string, task: Submission, adapter?: string, le
   }
 }
 
-const reportedFailures = new Map<string, string>();
+const reviewRetries = new ReviewRetry();
+const reviewKey = (task: Submission) => JSON.stringify([task.id, task.commandId, task.commit, task.status]);
 
 for (;;) {
   try {
     const room = await request() as { repository?: string; execution?: string; tasks: Submission[]; lobby?: boolean };
+    const pending = room.tasks.filter((item) => item.status === "review" || (item.status === "approved" && item.mergeAuthorized));
+    reviewRetries.retain(new Set(pending.map(reviewKey)));
     if (leaseActive && room.repository && room.execution !== "paused") {
-      for (const task of room.tasks.filter((item) => item.status === "review" || (item.status === "approved" && item.mergeAuthorized))) {
+      for (const task of pending) {
+        const key = reviewKey(task);
+        if (!reviewRetries.canAttempt(key)) continue;
         try {
           await review(room.repository, task, AGENT_ROOM_REVIEWER, !room.lobby && process.env.AGENT_ROOM_PUSH_MERGES === "true");
-          reportedFailures.delete(task.id);
+          reviewRetries.clear(key);
         } catch (error) {
           console.error(error);
-          if (task.commit && reportedFailures.get(task.id) !== task.commit) {
-            await request("/chat", { text: `Review could not finish for ${task.title}. Check the main agent’s terminal for details.` });
-            reportedFailures.set(task.id, task.commit);
+          if (reviewRetries.failed(key)) {
+            await request("/chat", {
+              text: `Automatic review stopped for ${task.title} after four failed attempts. Check the main agent’s terminal or review it manually.`,
+            }).catch(console.error);
           }
         }
       }

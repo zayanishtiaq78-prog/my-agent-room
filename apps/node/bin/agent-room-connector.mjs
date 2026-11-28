@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { checkCodex } from "@agent-room/protocol/codex";
+import { randomUUID } from "node:crypto";
+import { probeCodex } from "@agent-room/protocol/codex";
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
@@ -7,6 +8,7 @@ import { createServer } from "node:http";
 import { isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { checkRepository, probeWorker } from "../src/workflow.ts";
 
 const port = Number(process.env.AGENT_ROOM_CONNECTOR_PORT ?? 47837);
 const host = `127.0.0.1:${port}`;
@@ -65,19 +67,37 @@ function parseSetup({ server, ticket }) {
   return { server, ticket };
 }
 
-async function redeem({ server, ticket }) {
-  const reply = await fetch(new URL("/api/setup/redeem", server), {
+async function setupRequest({ server, ticket }, action) {
+  const reply = await fetch(new URL(`/api/setup/${action}`, server), {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ ticket }), signal: AbortSignal.timeout(10_000), redirect: "error",
   });
   const account = await reply.json();
   if (!reply.ok) throw new Error(account.message ?? "Agent Room setup failed");
+  return account;
+}
+
+async function connectSetup(setup) {
+  const details = await setupRequest(setup, "inspect");
+  import.meta.resolve("tsx");
+  if (typeof details.repository !== "string" || typeof details.contributor !== "boolean") {
+    throw new Error("The room has no shared repository.");
+  }
+  if (details.contributor && worker) {
+    if (!isAbsolute(worker)) throw new Error("AGENT_ROOM_WORKER must be an absolute executable path.");
+    await access(worker, constants.X_OK);
+    await probeWorker(worker, randomUUID());
+  } else {
+    await probeCodex();
+  }
+  await checkRepository(details.repository, details.contributor, packageDir);
+  const account = await setupRequest(setup, "redeem");
   const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
   if (!idPattern.test(account.roomId) || (account.deviceId !== undefined && !idPattern.test(account.deviceId))
       || typeof account.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(account.token)) {
     throw new Error("The room returned invalid connection details.");
   }
-  return { server, roomId: account.roomId, deviceId: account.deviceId, token: account.token };
+  return launch({ server: setup.server, roomId: account.roomId, deviceId: account.deviceId, token: account.token });
 }
 
 const launches = new Map();
@@ -93,12 +113,6 @@ function launch(config) {
 
 async function startConnector(config, key) {
   const { server, roomId, deviceId, token } = config;
-  if (deviceId && worker) {
-    if (!isAbsolute(worker)) throw new Error("AGENT_ROOM_WORKER must be an absolute executable path.");
-    await access(worker, constants.X_OK);
-  } else {
-    await checkCodex();
-  }
   const child = spawn(process.execPath, ["--import", "tsx", deviceId ? "src/index.ts" : "src/reviewer.ts"], {
     cwd: packageDir,
     stdio: ["ignore", "inherit", "inherit", "ipc"],
@@ -168,7 +182,7 @@ const service = createServer(async (request, response) => {
           return;
         }
       }
-      await launch(await redeem(parseSetup(JSON.parse(body))));
+      await connectSetup(parseSetup(JSON.parse(body)));
       response.writeHead(204).end();
     } catch (error) {
       response.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }).end(
@@ -187,7 +201,7 @@ service.on("error", (error) => {
 if (quick.length) {
   try {
     if (quick.length !== 2) throw new Error("Usage: pnpm connector <room origin> <setup ticket>");
-    await launch(await redeem(parseSetup({ server: quick[0], ticket: quick[1] })));
+    await connectSetup(parseSetup({ server: quick[0], ticket: quick[1] }));
     console.log("Codex is connected to Agent Room. Keep this terminal open.");
   } catch (error) {
     console.error(error.message);

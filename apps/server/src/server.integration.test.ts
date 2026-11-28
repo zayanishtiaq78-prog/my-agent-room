@@ -2,7 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -312,30 +312,7 @@ it("opens a team call only for the host after every joined computer connects one
   await writeFile(machineFile, hostMachineId);
   vi.stubEnv("AGENT_ROOM_MACHINE_ID_FILE", machineFile);
   const repository = "https://git.example.test/notes.git";
-  const localRepo = join(directory, "repo");
-  execFileSync("git", ["init", "-q", "-b", "main", localRepo]);
-  execFileSync("git", ["-C", localRepo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-qm", "seed"]);
-  vi.stubEnv("GIT_CONFIG_COUNT", "2");
-  vi.stubEnv("GIT_CONFIG_KEY_0", `url.file://${localRepo}.insteadOf`);
-  vi.stubEnv("GIT_CONFIG_VALUE_0", repository);
-  vi.stubEnv("GIT_CONFIG_KEY_1", "protocol.file.allow");
-  vi.stubEnv("GIT_CONFIG_VALUE_1", "always");
-  const fixture = join(directory, "codex");
-  await writeFile(fixture, `#!${process.execPath}
-const fs = require("node:fs");
-const args = process.argv.slice(2);
-if (args.join(" ") === "login status") process.exit(0);
-if (!args.includes("exec") || !args.includes("read-only") || !args.includes("--output-schema")) process.exit(1);
-fs.readFileSync(0, "utf8");
-fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], JSON.stringify({
-  specification: "Build notes", architecture: "A notes service",
-  tasks: [
-    { title: "Implement notes", description: "Add a notes endpoint", capability: "general", dependsOn: [] },
-    { title: "Document notes", description: "Document the endpoint", capability: "general", dependsOn: [0] },
-  ],
-}));
-`, { mode: 0o700 });
-  vi.stubEnv("AGENT_ROOM_CODEX_BIN", fixture);
+  vi.stubEnv("AGENT_ROOM_CODEX_BIN", join(directory, "server-has-no-codex"));
   const app = await buildApp(join(directory, "state.json"), { logger: false }, 20);
   const address = await app.listen({ host: "127.0.0.1", port: 0 });
   const sockets: WebSocket[] = [];
@@ -410,7 +387,7 @@ fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], JSON.stringify
     expect((await post("/start", {}, { authorization: `Bearer ${first.deviceToken}` })).statusCode).toBe(401);
     expect((await start()).json().error).toBe("main_agent_not_ready");
     const instance = randomUUID();
-    const main = { instance, machineId: hostMachineId, action: "ready" };
+    const main = { instance, machineId: randomUUID(), action: "ready" };
     expect((await post("/main-agent", main, { authorization: `Bearer ${first.deviceToken}` })).statusCode).toBe(401);
     expect((await post("/main-agent", main)).statusCode).toBe(200);
     expect((await post("/main-agent", { ...main, instance: randomUUID() })).json().error).toBe("main_agent_running");
@@ -426,6 +403,7 @@ fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], JSON.stringify
     firstConnection.socket.close();
     await vi.waitFor(async () => {
       const view = (await app.inject({ url, headers: firstHeaders })).json();
+      expect(view.callStartedAt).toBe(snapshot.callStartedAt);
       expect(view.devices.find((device: { id: string }) => device.id === first.deviceId)).toMatchObject({
         status: "offline", workerReady: false, joinedCall: true,
       });
@@ -435,7 +413,25 @@ fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], JSON.stringify
     await prove(reconnected);
     await reconnected.inbox.waitFor("room.welcome");
     expect((await post("/chat", { text: "I’m back" }, firstHeaders)).statusCode).toBe(200);
-    expect((await post("/roadmap", { prompt: "Build notes" })).json().tasks).toMatchObject([{ title: "Implement notes" }, { title: "Document notes", dependsOn: [0] }]);
+    const result = post("/roadmap", { prompt: "Build notes" });
+    const route = "/main-agent/roadmap";
+    expect((await post(route, { action: "claim", instance: randomUUID() })).statusCode).toBe(401);
+    const job = await vi.waitFor(async () => {
+      const reply = await post(route, { action: "claim", instance });
+      const { job } = reply.json();
+      expect(job).toMatchObject({ prompt: "Build notes", repository });
+      return job;
+    });
+    const roadmap = {
+      specification: "Build notes", architecture: "A notes service",
+      tasks: [
+        { title: "Implement notes", description: "Add a notes endpoint", capability: "general", dependsOn: [] },
+        { title: "Document notes", description: "Document the endpoint", capability: "general", dependsOn: [0] },
+      ],
+    };
+    expect((await post(route, { action: "complete", instance, id: randomUUID(), result: { roadmap } })).json().error).toBe("stale_plan");
+    expect((await post(route, { action: "complete", instance, id: job.id, result: { roadmap } })).statusCode).toBe(200);
+    expect((await result).json()).toEqual(roadmap);
     expect((await post("/execution", { action: "approve" })).statusCode).toBe(200);
     const originalTask = await reconnected.inbox.waitFor("task.assigned");
     if (originalTask.type !== "task.assigned") throw new Error("Expected a Codex-planned assignment");
@@ -474,10 +470,12 @@ fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], JSON.stringify
   }
 });
 
-it("starts the main agent through loopback approval and a contributor through quick terminal setup", async () => {
+it("plans on the host connector and preserves quick setup tickets when Codex or Git preflight fails", async () => {
   const directory = await mkdtemp(join(tmpdir(), "agent-room-setup-"));
   const hostFile = join(directory, "host-machine");
   const contributorFile = join(directory, "contributor-machine");
+  const contributorProbeLog = join(directory, "contributor-probes");
+  const unavailableCodex = join(directory, "unavailable-codex");
   await Promise.all([writeFile(hostFile, randomUUID()), writeFile(contributorFile, randomUUID())]);
   vi.stubEnv("AGENT_ROOM_MACHINE_ID_FILE", hostFile);
   const repository = "https://git.example.test/setup.git";
@@ -489,9 +487,23 @@ it("starts the main agent through loopback approval and a contributor through qu
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 if (args.join(" ") === "login status") process.exit(0);
-if (!args.includes("exec")) process.exit(1);
-fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], "READY");
+if (!args.includes("exec") || !args.includes("read-only")) process.exit(1);
+const prompt = fs.readFileSync(0, "utf8");
+const output = args[args.indexOf("--output-last-message") + 1];
+if (prompt.startsWith("Reply READY")) {
+  if (process.env.CONTRIBUTOR_PROBE_LOG) fs.appendFileSync(process.env.CONTRIBUTOR_PROBE_LOG, "probe\\n");
+  fs.writeFileSync(output, "READY");
+} else if (args.includes("--output-schema") && fs.existsSync(".git")) {
+  fs.writeFileSync(output, JSON.stringify({
+    specification: "Planned by connector", architecture: "A fixture architecture",
+    tasks: [{ title: "Implement", description: "Implement a feature", capability: "general", dependsOn: [] }],
+  }));
+} else process.exit(1);
 `, { mode: 0o700 });
+  await writeFile(unavailableCodex, `#!${process.execPath}
+process.exit(process.argv.slice(2).join(" ") === "login status" ? 0 : 1);
+`, { mode: 0o700 });
+  vi.stubEnv("AGENT_ROOM_CODEX_BIN", join(directory, "server-has-no-codex"));
 
   const probe = createServer();
   await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
@@ -504,7 +516,7 @@ fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], "READY");
   const children: Array<{ child: ChildProcess; done: Promise<unknown> }> = [];
   let logs = "";
   const launcher = fileURLToPath(new URL("../../node/bin/agent-room-connector.mjs", import.meta.url));
-  const launch = (args: string[], machineFile: string) => {
+  const launch = (args: string[], machineFile: string, overrides: NodeJS.ProcessEnv = {}) => {
     const child = spawn(process.execPath, [launcher, ...args], {
       env: {
         ...process.env, AGENT_ROOM_CODEX_BIN: fixture, AGENT_ROOM_WORKER: "", AGENT_ROOM_REVIEWER: "",
@@ -512,12 +524,15 @@ fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], "READY");
         AGENT_ROOM_CONNECTOR_STATE_DIR: directory,
         GIT_CONFIG_COUNT: "2", GIT_CONFIG_KEY_0: `url.file://${localRepo}.insteadOf`, GIT_CONFIG_VALUE_0: repository,
         GIT_CONFIG_KEY_1: "protocol.file.allow", GIT_CONFIG_VALUE_1: "always",
+        ...overrides,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
     child.stdout?.on("data", (chunk) => { logs += chunk; });
     child.stderr?.on("data", (chunk) => { logs += chunk; });
-    children.push({ child, done: new Promise((resolve) => child.once("close", resolve)) });
+    const done = new Promise((resolve) => child.once("close", resolve));
+    children.push({ child, done });
+    return done;
   };
   try {
     const room = (await app.inject({
@@ -552,11 +567,26 @@ fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], "READY");
       },
     })).json();
     const ticket = await issue({ authorization: `Bearer ${contributor.deviceToken}`, "x-agent-device": contributor.deviceId });
-    launch([origin, ticket], contributorFile);
+    expect(await launch([origin, ticket], contributorFile, { AGENT_ROOM_CODEX_BIN: unavailableCodex })).toBe(1);
+    expect((await snapshot()).devices[0].workerReady).toBeFalsy();
+    expect(await launch([origin, ticket], contributorFile, {
+      GIT_CONFIG_KEY_0: `url.file://${join(directory, "missing-repo")}.insteadOf`,
+    })).toBe(1);
+    expect((await snapshot()).devices[0].workerReady).toBeFalsy();
+    expect((await app.inject({ method: "POST", url: "/api/setup/inspect", payload: { ticket } })).json())
+      .toEqual({ contributor: true, repository });
+
+    launch([origin, ticket], contributorFile, { CONTRIBUTOR_PROBE_LOG: contributorProbeLog });
     await vi.waitFor(async () => {
       expect((await snapshot()).devices[0].workerReady, logs).toBe(true);
     }, { timeout: 8000 });
+    // One execution for setup preflight and another after the server challenge.
+    expect((await readFile(contributorProbeLog, "utf8")).trim().split("\n")).toHaveLength(2);
+    expect((await app.inject({ method: "POST", url: "/api/setup/inspect", payload: { ticket } })).statusCode).toBe(401);
     expect((await app.inject({ method: "POST", url: url + "/start", headers: owner, payload: {} })).statusCode).toBe(200);
+    const plan = await app.inject({ method: "POST", url: url + "/roadmap", headers: owner, payload: { prompt: "Build a feature" } });
+    expect(plan.statusCode, logs).toBe(200);
+    expect(plan.json().specification).toBe("Planned by connector");
     expect(logs).not.toContain(room.adminToken);
     expect(logs).not.toContain(contributor.deviceToken);
   } finally {

@@ -122,7 +122,8 @@ Cotal is the closest existing coordination standard and may become an adapter or
 ```mermaid
 flowchart LR
     Host[Host dashboard] -->|Prompt, approve, pause| Server[Local Fastify orchestrator]
-    Server -->|Structured planning| Model[Host Codex CLI]
+    Server -->|Roadmap job and result| Reviewer
+    Reviewer -->|Local planning and review| Model[Host Codex CLI]
     Server --> Store[(Room, roadmap, tasks and chat)]
     Browser[Contributor browser] -->|Join link through HTTPS tunnel| Server
     Server -->|WebSocket assignments and revisions| Bridge[Contributor bridge]
@@ -164,7 +165,8 @@ checks again against the latest base. Use a single host review process per room.
 The browser creates a team room with a required HTTPS Git URL. Each contributor
 registers one or more uniquely identified sessions. Button setup uses the
 loopback confirmation page. Terminal setup directly launches the same
-connector. Both redeem short-lived tickets and use local Codex sign-in.
+connector. Both run local preflight checks before redeeming short-lived tickets.
+Built-in contributors execute a bounded Codex probe for each readiness challenge.
 The contributor connector checks Git read and dry-run push access.
 The server issues a one-use WebSocket challenge and only admits the device after
 its worker answers the current challenge. A persistent installation ID binds
