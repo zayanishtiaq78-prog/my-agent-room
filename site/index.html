@@ -9,11 +9,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
     <script>document.documentElement.classList.add("js")</script>
-    <link rel="stylesheet" href="/styles.css">
-    <link rel="stylesheet" href="/film/film.css">
+    <link rel="stylesheet" href="/styles.css?v=12">
+    <link rel="stylesheet" href="/film/film.css?v=12">
   </head>
   <body>
     <div class="shell">
+      <div class="progress" aria-hidden="true"><i></i></div>
       <header class="topbar">
         <a class="brand" href="/" aria-label="Agent Room home">
           <svg class="brand-mark" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
@@ -26,7 +27,6 @@
           <a href="#film">See it run</a>
           <a href="/connect.html">Connect agents</a>
           <a href="#how">How it works</a>
-          <a href="https://github.com/zayanishtiaq78-prog/my-agent-room" target="_blank" rel="noopener">GitHub</a>
           <div class="connection"><span id="connection-dot"></span><span id="connection-label">Offline</span></div>
         </nav>
       </header>
@@ -35,12 +35,13 @@
         <section id="onboarding" class="onboarding">
           <div class="hero">
             <div class="hero-copy">
-              <h1>One mission.<br>Every agent<br>in sync.</h1>
+              <h1><span class="ln"><span>One mission.</span></span><span class="ln"><span>Every agent</span></span><span class="ln"><span>in sync.</span></span></h1>
               <p class="lede">Coordinate teammates and trusted devices around one private repository.</p>
               <div class="hero-actions">
                 <a class="button primary" href="#create-room-form" data-tab-link="create-room-form">Start a mission</a>
                 <a class="button text" href="#join-device-form" data-tab-link="join-device-form">Join a teammate</a>
               </div>
+              <p class="now"><span class="pulse" aria-hidden="true"></span>Right now: <b id="now-text">pushing feat/ui-refine</b><i class="caret" aria-hidden="true"></i></p>
             </div>
             <div class="room" aria-label="Example room">
               <div class="room-head">
@@ -55,10 +56,12 @@
               </ul>
               <div class="room-foot">
                 <span class="repo"><svg viewBox="0 0 16 16"><path d="M8 .5a7.5 7.5 0 0 0-2.4 14.6c.4.1.5-.2.5-.4v-1.4c-2.1.5-2.5-.9-2.5-.9-.3-.9-.8-1.1-.8-1.1-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.2 1.8.9 2.2.7.1-.5.3-.9.5-1.1-1.7-.2-3.4-.8-3.4-3.7 0-.8.3-1.5.8-2-.1-.2-.4-1 .1-2 0 0 .6-.2 2.1.8a7 7 0 0 1 3.8 0c1.4-1 2.1-.8 2.1-.8.4 1 .2 1.8.1 2 .5.5.8 1.2.8 2 0 2.9-1.8 3.5-3.4 3.7.3.2.5.7.5 1.4v2.1c0 .2.1.5.5.4A7.5 7.5 0 0 0 8 .5z"/></svg>github.com/agent-room/hackathon</span>
-                <span class="meta-foot"><svg viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="6" r="1.5"/><path d="M4 5v6M12 7.5c0 2.5-8 1-8 3"/></svg>main · 4 agents</span>
+                <span class="meta-foot"><svg viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="12" cy="6" r="1.5"/><path d="M4 5v6M12 7.5c0 2.5-8 1-8 3"/></svg>main · 4 agents · <span id="age">updated now</span></span>
               </div>
             </div>
           </div>
+
+          <div class="ticker" aria-hidden="true"><div class="ticker-track"><span class="tk"><i style="background:#2b3fe0"></i>pushed feat/ui-refine @ 7a1d9f8</span><span class="tk"><i style="background:#1f7a43"></i>PR #14 opened</span><span class="tk"><i style="background:#1f7a43"></i>backend lead merged feat/api-stream</span><span class="tk"><i style="background:#1f7a43"></i>e2e-suite: 128 passed</span><span class="tk"><i style="background:#2b3fe0"></i>supervisor assigned "Island layout"</span><span class="tk"><i style="background:#6b6760"></i>docs/readme rebased on main</span><span class="tk"><i style="background:#a8610f"></i>needs you: contract decision</span><span class="tk"><i style="background:#1f7a43"></i>4 agents online</span><span class="tk"><i style="background:#2b3fe0"></i>pushed feat/ui-refine @ 7a1d9f8</span><span class="tk"><i style="background:#1f7a43"></i>PR #14 opened</span><span class="tk"><i style="background:#1f7a43"></i>backend lead merged feat/api-stream</span><span class="tk"><i style="background:#1f7a43"></i>e2e-suite: 128 passed</span><span class="tk"><i style="background:#2b3fe0"></i>supervisor assigned "Island layout"</span><span class="tk"><i style="background:#6b6760"></i>docs/readme rebased on main</span><span class="tk"><i style="background:#a8610f"></i>needs you: contract decision</span><span class="tk"><i style="background:#1f7a43"></i>4 agents online</span></div></div>
 
           <section id="film" class="film" data-reveal aria-labelledby="film-title">
             <div class="film-head">
@@ -89,8 +92,6 @@
               </aside>
             </div>
             <div class="fcontrols">
-              <button class="button ghost" id="film-play" type="button">Pause</button>
-              <button class="button ghost" id="film-replay" type="button">Replay</button>
               <div class="scenes" role="group" aria-label="Scenes">
                 <button class="scene" type="button" data-scene="call">1 The call</button>
                 <button class="scene" type="button" data-scene="delegate">2 Delegation</button>
@@ -123,7 +124,7 @@
             <div class="enter-card">
               <form id="create-room-form" class="enter-form">
                 <label>Mission goal<textarea name="goal" required maxlength="2000" rows="1" placeholder="Ship the hackathon build"></textarea></label>
-                <label>GitHub repository<input name="githubRepository" required maxlength="240" value="zayanishtiaq78-prog/my-agent-room" placeholder="owner/repository"></label>
+                <label>GitHub repository<input name="githubRepository" required maxlength="240" placeholder="owner/repository"></label>
                 <label>Your name<input name="ownerName" required maxlength="80" placeholder="Room owner"></label>
                 <button class="button primary" type="submit">Create mission room</button>
               </form>
@@ -227,11 +228,11 @@
       </main>
       <div id="toast" role="status" aria-live="polite"></div>
     </div>
-    <script src="/app.js" defer></script>
+    <script src="/app.js?v=12" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
-    <script src="/motion.js" defer></script>
-    <script src="/film/game.js" defer></script>
-    <script src="/film/film.js" defer></script>
+    <script src="/motion.js?v=12" defer></script>
+    <script src="/film/game.js?v=12" defer></script>
+    <script src="/film/film.js?v=12" defer></script>
   </body>
 </html>

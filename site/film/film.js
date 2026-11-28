@@ -3,9 +3,9 @@
 (() => {
   const stage = document.getElementById("stage");
   if (!stage || !window.gsap) return;
+  gsap.ticker.lagSmoothing(0);
   const $ = (s, c = stage) => c.querySelector(s);
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-
+  
   const ICON = {
     board: '<svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M7 8h6M7 12h4"/></svg>',
     fe: '<svg viewBox="0 0 20 20"><path d="m7 6-4 4 4 4M13 6l4 4-4 4"/></svg>',
@@ -35,6 +35,8 @@
   ];
   const TRANSCRIPT_T = { call: 0, delegate: 6, work: 16, merge: 28, result: 34 };
   const END = 42;
+  const SPEED = 2.1; // the film runs in 20 s (42 film-seconds)
+  let loopTimer = 0;
 
   // ---- build the DOM
   const grid = $(".grid");
@@ -174,7 +176,8 @@
     if (tl) tl.kill();
     gsap.set([cursor, ...cards, ...chips], { clearProps: "all" });
     gsap.set(cursor, { opacity: 0, x: 0, y: 0 });
-    tl = gsap.timeline({ paused: true, defaults: { ease: "power2.out" }, onUpdate: () => renderState(tl.time()), onComplete: () => { playBtn.textContent = "Replay"; } });
+    tl = gsap.timeline({ paused: true, defaults: { ease: "power2.out" }, onUpdate: () => renderState(tl.time()), onComplete: loopLater });
+    tl.timeScale(SPEED);
 
     // scene 1: the call
     const order = ["board", ...A.map((a) => a.id)];
@@ -260,7 +263,7 @@
     thread.scrollTop = thread.scrollHeight;
   }
   let opener = null;
-  function openChat() { opener = document.activeElement; chat.classList.add("open"); chatBtn.setAttribute("aria-expanded", "true"); renderChat(); input.focus(); }
+  function openChat() { poke(); opener = document.activeElement; chat.classList.add("open"); chatBtn.setAttribute("aria-expanded", "true"); renderChat(); input.focus(); }
   function closeChat() { chat.classList.remove("open"); chatBtn.setAttribute("aria-expanded", "false"); if (opener) opener.focus(); }
   chatBtn.addEventListener("click", () => (chat.classList.contains("open") ? closeChat() : openChat()));
   $(".chat-x").addEventListener("click", closeChat);
@@ -286,31 +289,37 @@
   });
   document.addEventListener("click", (e) => { if (chat.classList.contains("open") && !chat.contains(e.target) && !chatBtn.contains(e.target) && stage.contains(e.target)) closeChat(); });
 
-  // ---- controls and autoplay
-  const playBtn = document.getElementById("film-play");
-  const replayBtn = document.getElementById("film-replay");
-  let manualPause = false, visible = false;
-  function play() { if (tl.time() >= END - 0.05) { tl.restart(); } else tl.play(); playBtn.textContent = "Pause"; }
-  function pause() { tl.pause(); playBtn.textContent = "Play"; }
-  playBtn.addEventListener("click", () => {
-    if (tl.paused() || tl.time() >= END - 0.05) { manualPause = false; play(); } else { manualPause = true; pause(); }
-  });
-  replayBtn.addEventListener("click", () => { manualPause = false; tl.pause(0); renderState(0); play(); });
+  // the film loops forever on its own; a restart waits while someone is using the game or the chat
+  let lastTouch = 0, visible = false;
+  const poke = () => { lastTouch = Date.now(); };
+  stage.addEventListener("pointerdown", poke);
+  stage.addEventListener("keydown", poke);
+  function loopLater() {
+    clearTimeout(loopTimer);
+    loopTimer = setTimeout(function again() {
+      const busy = Date.now() - lastTouch < 12000 || chat.classList.contains("open");
+      if (!visible || busy) { loopTimer = setTimeout(again, 1000); return; }
+      tl.pause(0); renderState(0); tl.play();
+    }, 8000);
+  }
+
+  // ---- autoplay: runs whenever the film is on screen
+  const play = () => { if (tl.time() >= END - 0.05) return; tl.play(); };
   document.querySelectorAll(".scene").forEach((b) => b.addEventListener("click", () => {
+    clearTimeout(loopTimer);
     tl.pause(TRANSCRIPT_T[b.dataset.scene]);
     renderState(tl.time());
-    manualPause = false; play();
+    tl.play();
   }));
   new IntersectionObserver(([e]) => {
     visible = e.isIntersecting;
-    if (visible) { if (gameOn) window.AgentGame.start(); if (!manualPause && !reduce && tl.time() < END) play(); }
-    else { window.AgentGame.stop(); if (!tl.paused()) { tl.pause(); playBtn.textContent = "Play"; } }
-  }, { threshold: 0.4 }).observe(stage);
+    if (visible) { if (gameOn) window.AgentGame.start(); play(); }
+    else { window.AgentGame.stop(); tl.pause(); }
+  }, { threshold: 0.25 }).observe(stage);
   document.addEventListener("visibilitychange", () => { if (document.hidden) window.AgentGame.stop(); else if (gameOn && visible) window.AgentGame.start(); });
   let rt;
   addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(build, 200); });
 
   window.AgentGame.init(A.map((a) => ({ name: a.task, color: a.color })));
   build();
-  if (reduce) { tl.pause(5.5); renderState(5.5); playBtn.textContent = "Play the film"; }
 })();

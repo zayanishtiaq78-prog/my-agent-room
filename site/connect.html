@@ -8,8 +8,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
-    <link rel="stylesheet" href="/styles.css">
-    <link rel="stylesheet" href="/connect.css">
+    <link rel="stylesheet" href="/styles.css?v=12">
+    <link rel="stylesheet" href="/connect.css?v=12">
   </head>
   <body>
     <div class="shell">
@@ -23,7 +23,6 @@
         </a>
         <nav class="topnav">
           <a href="/">Back to the site</a>
-          <a href="https://github.com/zayanishtiaq78-prog/my-agent-room" target="_blank" rel="noopener">GitHub</a>
           <div class="connection"><span id="connection-dot"></span><span id="connection-label">Not connected</span></div>
         </nav>
       </header>
@@ -58,7 +57,7 @@
                 <div class="sb">
                   <h2>Link a shared repository</h2>
                   <form id="owner-form" class="cform">
-                    <label>GitHub repository<input name="githubRepository" required maxlength="240" value="zayanishtiaq78-prog/my-agent-room" placeholder="owner/repository"></label>
+                    <label>GitHub repository<input name="githubRepository" required maxlength="240" placeholder="owner/repository"></label>
                     <label>Mission goal<input name="goal" required maxlength="2000" placeholder="Ship the hackathon build"></label>
                     <label>Your name<input name="ownerName" required maxlength="80" placeholder="Room owner"></label>
                     <button class="button primary" type="submit">Create the link</button>
@@ -96,6 +95,6 @@
         </section>
       </main>
     </div>
-    <script src="/connect.js" defer></script>
+    <script src="/connect.js?v=12" defer></script>
   </body>
 </html>

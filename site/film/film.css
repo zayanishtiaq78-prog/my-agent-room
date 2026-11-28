@@ -119,6 +119,5 @@
   .callbar .time, .callbar .rec { display: none; }
   .gmsg { white-space: normal; }
 }
-@media (prefers-reduced-motion: reduce) { .term .cur::after { animation: none; } }
 
 [hidden] { display: none !important; }
