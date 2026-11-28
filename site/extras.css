@@ -123,3 +123,10 @@ h3 { font-weight: 600; letter-spacing: -0.015em; }
 :root { --bar: #e4e5e8; --bar-line: rgba(17, 20, 28, .12); }
 :root[data-theme="dark"] { --bar: #1b1e23; --bar-line: rgba(255, 255, 255, .08); }
 .topbar { background: var(--bar); box-shadow: 0 1px 0 var(--bar-line); }
+
+/* text boxes use the same grey as the top bar so the page reads as one set */
+:root { --raised: var(--bar); }
+.start-steps li, .access-guide article, .tcard, .stat, .panel, .enter-card, .msg:not(.me), .demo-banner + .rtabs { background: var(--bar); }
+.start-steps li, .access-guide article, .tcard, .stat, .panel, .enter-card { box-shadow: 0 0 0 1px var(--bar-line); }
+.access-guide article:hover, .start-steps li:hover, .tcard:hover { box-shadow: 0 0 0 1px var(--bar-line), var(--lift-hover); }
+.enter-card input, .enter-card textarea, .panel input, .panel select, .panel textarea { background-color: #fff; }
