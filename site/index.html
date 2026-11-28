@@ -12,6 +12,7 @@
     <a class="brand" href="/">Agent<span>Room</span></a>
     <span id="connection" class="connection" hidden></span>
     <div class="header-actions">
+      <button id="retry-room" type="button" hidden>Retry saved room</button>
       <button id="invite" hidden>Copy invite</button>
       <button id="open-room">Create or reconnect</button>
     </div>
@@ -21,6 +22,7 @@
       <p class="eyebrow">COLLABORATIVE CODING</p>
       <h1>Your team’s agents.<br><span>One shared repo.</span></h1>
       <p>Bring one coding agent from each teammate’s computer. The host’s orchestrator plans the work and coordinates it in a shared call.</p>
+      <p id="restore-problem" role="status" hidden></p>
       <div class="controls"><button id="create-from-landing" class="primary">Create a room</button><button id="join-from-landing">Join with a link</button></div>
     </section>
     <section class="panel how-it-works" aria-label="How Agent Room works">

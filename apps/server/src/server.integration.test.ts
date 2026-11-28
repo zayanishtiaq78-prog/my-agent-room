@@ -311,7 +311,7 @@ it("opens a team call only for the host after every joined computer connects one
   const machineFile = join(directory, "machine-id");
   await writeFile(machineFile, hostMachineId);
   vi.stubEnv("AGENT_ROOM_MACHINE_ID_FILE", machineFile);
-  const repository = "https://git.example.test/notes.git";
+  const repository = "https://github.com/agent-room-fixture/notes.git";
   vi.stubEnv("AGENT_ROOM_CODEX_BIN", join(directory, "server-has-no-codex"));
   const app = await buildApp(join(directory, "state.json"), { logger: false }, 20);
   const address = await app.listen({ host: "127.0.0.1", port: 0 });
@@ -478,7 +478,7 @@ it("plans on the host connector and preserves quick setup tickets when Codex or 
   const unavailableCodex = join(directory, "unavailable-codex");
   await Promise.all([writeFile(hostFile, randomUUID()), writeFile(contributorFile, randomUUID())]);
   vi.stubEnv("AGENT_ROOM_MACHINE_ID_FILE", hostFile);
-  const repository = "https://git.example.test/setup.git";
+  const repository = "https://github.com/agent-room-fixture/setup.git";
   const localRepo = join(directory, "repo");
   execFileSync("git", ["init", "-q", "-b", "main", localRepo]);
   execFileSync("git", ["-C", localRepo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-qm", "seed"]);
@@ -618,5 +618,25 @@ it("lists and serves only the supported local desktop downloads", async () => {
   } finally {
     await app.close();
     vi.unstubAllEnvs();
+  }
+});
+
+
+it("returns a room-specific 404 and rejects unsupported desktop repositories on creation", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "agent-room-validation-"));
+  const app = await buildApp(join(directory, "state.json"), { logger: false });
+  try {
+    const response = await app.inject({ url: "/api/rooms/missing", headers: { authorization: "Bearer fixture" } });
+    expect(response.statusCode).toBe(404);
+    expect(response.json().error).toBe("room_not_found");
+    const payload = {
+      ownerName: "Fixture", goal: "Check repository validation", repository: "https://git.example.test/team/project.git",
+    };
+    const invalid = await app.inject({ method: "POST", url: "/api/rooms", payload: { ...payload, lobby: true } });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json().message).toContain("HTTPS GitHub repository URL");
+    expect((await app.inject({ method: "POST", url: "/api/rooms", payload })).statusCode).toBe(201);
+  } finally {
+    await app.close();
   }
 });

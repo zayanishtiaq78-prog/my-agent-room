@@ -70,10 +70,10 @@ async function openLink(link) {
     pending = { setup, repository, contributor: details.contributor === true };
     roomState = "Waiting for your approval";
     status = "Confirm this is the room and repository you want to work on.";
-  } catch {
+  } catch (error) {
     if (current !== generation) return;
     roomState = "Room link unavailable";
-    status = "Return to the room to refresh the link. The helper supports HTTPS GitHub repositories.";
+    status = error instanceof Error ? error.message.slice(0, 240) : "Open a fresh launch link from your room.";
   }
   broadcast();
 }

@@ -1,3 +1,5 @@
+import { isTemporaryRoomError, requestRoomJson } from "/room-http.mjs";
+
 const $ = (selector) => document.querySelector(selector);
 const dialog = $("#room-dialog");
 const invite = new URLSearchParams(location.hash.slice(1));
@@ -5,6 +7,10 @@ const storageKey = "agent-room-workspace";
 let auth;
 try { auth = JSON.parse(sessionStorage.getItem(storageKey)); } catch { auth = null; }
 let snapshot;
+let waitingForInvite = false;
+let refreshing = false;
+let retryAllowed = true;
+let openSetupWhenReady = false;
 let lastFeed = "";
 let lastRoadmap = "";
 let agentPage = 0;
@@ -29,10 +35,10 @@ async function request(path, body, credentials) {
   if (body) headers["content-type"] = "application/json";
   if (credentials) headers.authorization = `Bearer ${credentials.token}`;
   if (credentials?.deviceId) headers["x-agent-device"] = credentials.deviceId;
-  const response = await fetch(path, { headers, signal: AbortSignal.timeout(body ? 135_000 : 10_000), method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.message || `Request failed (${response.status})`);
-  return data;
+  return requestRoomJson(path, {
+    headers, signal: AbortSignal.timeout(body ? 135_000 : 10_000),
+    method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined,
+  });
 }
 
 const roomPath = (path = "") => `/api/rooms/${encodeURIComponent(auth.roomId)}${path}`;
@@ -50,17 +56,38 @@ async function act(callback, button) {
   finally { if (button) button.disabled = false; }
 }
 
-async function connect(credentials) {
-  const data = await request(`/api/rooms/${encodeURIComponent(credentials.roomId)}`, undefined, credentials);
-  if (!data.lobby) throw new Error("Create a new room to use the team lobby");
+function saveSession(credentials) {
+  sessionStorage.setItem(storageKey, JSON.stringify(credentials));
   auth = credentials;
+  snapshot = undefined;
   agentPage = 0;
   agentWasReady = false;
   setup = undefined;
+  retryAllowed = true;
+  waitingForInvite = false;
+  $("#restore-problem").hidden = $("#retry-room").hidden = true;
   for (const selector of ["#start-local-agent", "#main-connector", "#lobby-connector"]) $(selector).removeAttribute("href");
-  sessionStorage.setItem(storageKey, JSON.stringify(auth));
+}
+
+function showSnapshot(data) {
+  if (!data.lobby) throw new Error("Create a new room to use the team lobby");
   snapshot = data;
+  retryAllowed = true;
+  $("#restore-problem").hidden = $("#retry-room").hidden = true;
+  if (invite.get("room") === auth.roomId) history.replaceState({}, "", location.pathname);
   render();
+  if (openSetupWhenReady) {
+    openSetupWhenReady = false;
+    showConnector();
+  }
+}
+
+async function connect(credentials) {
+  const data = await request(`/api/rooms/${encodeURIComponent(credentials.roomId)}`, undefined, credentials);
+  if (!data.lobby) throw new Error("Create a new room to use the team lobby");
+  openSetupWhenReady = false;
+  saveSession(credentials);
+  showSnapshot(data);
 }
 
 async function refresh() {
@@ -68,8 +95,40 @@ async function refresh() {
   if (!current) return;
   const data = await request(roomPath(), undefined, current);
   if (current !== auth) return;
-  snapshot = data;
+  showSnapshot(data);
+}
+
+async function restoreRoom(force = false) {
+  if (!auth || waitingForInvite || refreshing || (!retryAllowed && !force)) return;
+  const current = auth;
+  refreshing = true;
+  try {
+    await refresh();
+  } catch (error) {
+    if (current !== auth) return;
+    retryAllowed = isTemporaryRoomError(error);
+    const message = error.message + (retryAllowed ? " Retrying automatically." : " Your saved room credentials were kept.");
+    $("#retry-room").hidden = false;
+    if (snapshot) {
+      $("#connection").textContent = error.kind === "network" || error.kind === "timeout"
+        ? "Connection interrupted" : error.kind === "http" ? `Room error · HTTP ${error.status}` : "Room response error";
+      setChatReadOnly(message);
+    } else {
+      $("#restore-problem").textContent = message;
+      $("#restore-problem").hidden = $("#retry-room").hidden = false;
+    }
+  } finally {
+    refreshing = false;
+  }
+}
+
+async function connectNewSession(credentials) {
+  // An issued token is already authenticated. Store it before a follow-up read can fail.
+  saveSession(credentials);
+  openSetupWhenReady = true;
+  if (dialog.open) dialog.close();
   render();
+  await restoreRoom(true);
 }
 
 function tile(name, role, owner, status, work, activity) {
@@ -277,10 +336,8 @@ function submit(selector, callback) {
 
 submit("#create-room", async ({ ownerName, goal, repository }) => {
   const room = await request("/api/rooms", { ownerName, goal, repository, lobby: true });
-  await connect({ roomId: room.roomId, token: room.adminToken, joinCode: room.joinCode });
   $("#project-prompt").value = goal;
-  showConnector();
-  notify("Room created. Start the main agent, then invite your teammates.");
+  await connectNewSession({ roomId: room.roomId, token: room.adminToken, joinCode: room.joinCode });
 });
 
 submit("#reconnect-form", async ({ roomId, token }) => {
@@ -294,9 +351,7 @@ submit("#join-room", async ({ ownerName, name, capabilities }) => {
     joinCode: invite.get("invite"), ownerName, name,
     sessions: [{ id: "local", name, role: "Contributor", runtime: "codex", capabilities: capabilities.split(",").map((value) => value.trim()).filter(Boolean) }],
   });
-  await connect({ roomId, token: result.deviceToken, deviceId: result.deviceId });
-  history.replaceState({}, "", location.pathname);
-  showConnector();
+  await connectNewSession({ roomId, token: result.deviceToken, deviceId: result.deviceId });
 });
 
 submit("#invite-link-form", async ({ url }) => {
@@ -365,8 +420,8 @@ async function showDownloads() {
       links.append(link);
     }
     if (!installers.length) links.append(element("p", "This room server has no desktop downloads. Ask your host for the helper."));
-  } catch {
-    links.append(element("p", "The installer list is unavailable. Reload the page or ask your host for the helper."));
+  } catch (error) {
+    links.append(element("p", error.message));
   }
 }
 
@@ -448,38 +503,27 @@ $("#join-from-landing").addEventListener("click", () => {
 });
 $("#close-room").addEventListener("click", () => dialog.close());
 
-async function initialize() {
+$("#retry-room").addEventListener("click", () => void restoreRoom(true));
+dialog.addEventListener("close", () => {
+  if (!waitingForInvite) return;
+  waitingForInvite = false;
+  history.replaceState({}, "", location.pathname);
+  void restoreRoom(true);
+});
+
+function initialize() {
   render();
   const invitedRoom = invite.get("room");
   if (invitedRoom && invite.get("invite") && auth?.roomId !== invitedRoom) {
-    auth = undefined;
-    sessionStorage.removeItem(storageKey);
+    waitingForInvite = true;
     $("#dialog-title").textContent = "Join Agent Room";
     $("#create-room").hidden = $("#reconnect").hidden = true;
     $("#join-room").hidden = false;
     dialog.showModal();
     return;
   }
-  if (auth) {
-    try {
-      await connect(auth);
-      history.replaceState({}, "", location.pathname);
-    } catch (error) {
-      notify(error.message);
-    }
-  }
+  void restoreRoom();
 }
 
-void initialize();
-let refreshing = false;
-setInterval(async () => {
-  if (!snapshot || refreshing) return;
-  refreshing = true;
-  try {
-    await refresh();
-  } catch {
-    $("#connection").textContent = "Connection interrupted";
-    setChatReadOnly("Connection interrupted. Reconnecting to the room…");
-  }
-  finally { refreshing = false; }
-}, 2000);
+initialize();
+setInterval(() => void restoreRoom(), 2000);

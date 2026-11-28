@@ -11,7 +11,16 @@ messages. Auth credentials stay with the local Codex and GitHub tools.
 The helper checks write access with a dry-run push. GitHub branch rules
 still apply to real pushes.
 
-## Build locally for maintainers
+## Prepare downloads for maintainers
+
+The manual [Build desktop helpers workflow](../.github/workflows/desktop-build.yml)
+can run once it is available on the repository’s default branch. It builds
+macOS Apple silicon and Windows x64 archives, checks that the bundled runtime
+and tools start on each platform, and stores the ZIPs as workflow artifacts.
+A full Windows test still needs a room, real sign-in, and an approved launch.
+Use the signing and hosting steps below when preparing approved downloads.
+
+### Build locally
 
 Use Node 24 and the pinned workspace pnpm from a development checkout.
 Run the packaging steps on macOS or Windows. Build one package per platform

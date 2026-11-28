@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./codex": "./src/codex.ts" },
+  "exports": { ".": "./src/index.ts", "./codex": "./src/codex.ts", "./http": "./src/http.mjs" },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",

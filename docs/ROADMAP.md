@@ -8,7 +8,8 @@ Agent Room proves remote federation before adding a dashboard, agent execution, 
 
 - **Deliverable:** a fresh clone of `origin/main` with the remote URL and commit recorded.
 - **Acceptance:** local `main` equals `origin/main` and `git status` is clean before branching.
-- **Evidence:** remote `https://github.com/Medhansh2407/agent-room.git`; baseline commit `3344d6bd1bb74b866a667be869dae4af64a3cc2b`.
+- **Historical evidence:** baseline commit `3344d6bd1bb74b866a667be869dae4af64a3cc2b` from the original upstream checkout.
+- **Current source:** [my-agent-room](https://github.com/zayanishtiaq78-prog/my-agent-room).
 - **Excludes:** reuse, modification, or cleanup of any other checkout.
 - **Gate:** provenance is reviewed before dependencies or source files change.
 

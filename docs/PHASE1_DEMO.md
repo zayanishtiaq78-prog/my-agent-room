@@ -1,5 +1,8 @@
 # Phase 1 two-device demo
 
+This is a developer transport smoke test. For regular onboarding, use the
+[desktop installation guide](../README.md#group-workspace).
+
 This demo uses two connector processes as separate devices. Device A also holds the room owner token and submits work over HTTP. Each connector writes assignments to its device-specific local inbox before acknowledging durable receipt; it does not invoke a coding agent or claim work completion.
 
 ## One-time setup

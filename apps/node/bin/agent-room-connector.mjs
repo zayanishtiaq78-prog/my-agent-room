@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { requestRoomJson } from "@agent-room/protocol/http";
 import { randomUUID } from "node:crypto";
 import { probeCodex } from "@agent-room/protocol/codex";
 import { spawn } from "node:child_process";
@@ -67,14 +68,11 @@ function parseSetup({ server, ticket }) {
   return { server, ticket };
 }
 
-async function setupRequest({ server, ticket }, action) {
-  const reply = await fetch(new URL(`/api/setup/${action}`, server), {
+function setupRequest({ server, ticket }, action) {
+  return requestRoomJson(new URL(`/api/setup/${action}`, server), {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ ticket }), signal: AbortSignal.timeout(10_000), redirect: "error",
   });
-  const account = await reply.json();
-  if (!reply.ok) throw new Error(account.message ?? "Agent Room setup failed");
-  return account;
 }
 
 async function connectSetup(setup) {

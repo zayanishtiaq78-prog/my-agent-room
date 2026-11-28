@@ -60,13 +60,21 @@ export async function buildApp(
     ));
   }
 
+  app.get("/room-http.mjs", async (_request, reply) => reply.type("text/javascript").send(
+    await readFile(new URL("../../../packages/protocol/src/http.mjs", import.meta.url), "utf8"),
+  ));
+
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof StoreError) {
-      return reply.code(error.code.startsWith("unauthorized") || error.code === "invalid_join_code" ? 401 : 400)
+      const status = error.code === "room_not_found" ? 404
+        : error.code.startsWith("unauthorized") || error.code === "invalid_join_code" ? 401 : 400;
+      return reply.code(status)
         .send({ error: error.code, message: error.message });
     }
     if (error && typeof error === "object" && "issues" in error) {
-      return reply.code(400).send({ error: "invalid_request", message: "Request validation failed" });
+      return reply.code(400).send({ error: "invalid_request", message: Array.isArray(error.issues) && error.issues.some((issue) => issue?.path?.[0] === "repository")
+        ? "Enter a credential-free HTTPS GitHub repository URL, such as https://github.com/team/project.git."
+        : "Request validation failed" });
     }
     app.log.error(error);
     return reply.code(500).send({ error: "internal_error", message: "Unexpected server error" });
@@ -139,7 +147,7 @@ export async function buildApp(
     const setup = setups.get(ticket);
     if (!setup || setup.expires <= Date.now()) {
       setups.delete(ticket);
-      throw new StoreError("unauthorized_setup", "Setup expired or was already used. Copy a fresh command from the room.");
+      throw new StoreError("unauthorized_setup", "Setup expired or was already used. Refresh the launch link in your room.");
     }
     const { roomId, deviceId, token } = setup;
     const room = deviceId ? store.authenticateDevice(roomId, deviceId, token).room : store.authenticateAdmin(roomId, token);

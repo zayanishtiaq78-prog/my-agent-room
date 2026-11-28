@@ -1,3 +1,4 @@
+import { requestRoomJson } from "@agent-room/protocol/http";
 import { randomUUID } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -15,23 +16,16 @@ const execute = promisify(execFile);
 const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("AGENT_ROOM_")));
 
 export function roomClient(server: string, roomId: string, token: string, deviceId?: string) {
-  return async (path = "", body?: object) => {
-    const response = await fetch(new URL(`/api/rooms/${encodeURIComponent(roomId)}${path}`, server), {
-      method: body ? "POST" : "GET",
-      headers: {
-        authorization: `Bearer ${token}`,
-        ...(body ? { "content-type": "application/json" } : {}),
-        ...(deviceId ? { "x-agent-device": deviceId } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) {
-      const error = await response.json() as { message?: string };
-      throw new Error(error.message ?? `Room returned HTTP ${response.status}`);
-    }
-    return response.json();
-  };
+  return (path = "", body?: object) => requestRoomJson(new URL(`/api/rooms/${encodeURIComponent(roomId)}${path}`, server), {
+    method: body ? "POST" : "GET",
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(body ? { "content-type": "application/json" } : {}),
+      ...(deviceId ? { "x-agent-device": deviceId } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(15_000),
+  });
 }
 
 export function repositoryUrl(repository: string) {

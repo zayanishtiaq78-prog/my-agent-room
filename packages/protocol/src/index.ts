@@ -14,6 +14,15 @@ export const agentSessionSchema = z.object({
 
 export type AgentSession = z.infer<typeof agentSessionSchema>;
 
+export function githubRepository(value: string) {
+  const url = URL.parse(value);
+  if (!url || url.origin !== "https://github.com" || url.username || url.password || url.search || url.hash
+      || !/^\/[\w.-]+\/[\w.-]+\/?$/.test(url.pathname)) {
+    throw new Error("Ask the host to use a credential-free HTTPS GitHub repository URL.");
+  }
+  return url.href;
+}
+
 export const createRoomRequestSchema = z.object({
   goal: z.string().min(1).max(2_000),
   ownerName: z.string().min(1).max(80),
@@ -22,6 +31,13 @@ export const createRoomRequestSchema = z.object({
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
   }).optional(),
+}).superRefine(({ lobby, repository }, context) => {
+  if (!lobby) return;
+  try {
+    githubRepository(repository ?? "");
+  } catch {
+    context.addIssue({ code: "custom", path: ["repository"], message: "Enter an HTTPS GitHub repository URL." });
+  }
 });
 
 export const registerDeviceRequestSchema = z.object({

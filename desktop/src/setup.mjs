@@ -1,3 +1,6 @@
+import { githubRepository } from "../../packages/protocol/src/index.ts";
+import { requestRoomJson } from "../../packages/protocol/src/http.mjs";
+
 export function parseLaunchLink(link) {
   const url = new URL(link);
   if (url.protocol !== "agentroom:" || url.hostname !== "connect" || url.pathname
@@ -16,23 +19,13 @@ export function parseLaunchLink(link) {
   return { server, ticket };
 }
 
-export function githubRepository(value) {
-  const url = new URL(value);
-  if (url.origin !== "https://github.com" || url.username || url.password || url.search || url.hash
-      || !/^\/[\w.-]+\/[\w.-]+\/?$/.test(url.pathname)) {
-    throw new Error("Ask the host to use an HTTPS GitHub repository URL.");
-  }
-  return url.href;
-}
+export { githubRepository };
 
-export async function setupRequest({ server, ticket }, action, fetcher = fetch) {
-  const reply = await fetcher(new URL(`/api/setup/${action}`, server), {
+export function setupRequest({ server, ticket }, action, fetcher = fetch) {
+  return requestRoomJson(new URL(`/api/setup/${action}`, server), {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),
     headers: { "content-type": "application/json" }, body: JSON.stringify({ ticket }),
-  });
-  const body = await reply.json();
-  if (!reply.ok) throw new Error(body.message ?? "Open a fresh launch link from your room.");
-  return body;
+  }, fetcher);
 }
 
 export async function connectApprovedRoom(setup, { repository, preflight, redeem, connect }) {

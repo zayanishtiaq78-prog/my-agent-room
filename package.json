@@ -9,7 +9,7 @@
     "desktop:build": "node desktop/build.mjs",
     "connector": "node apps/node/bin/agent-room-connector.mjs",
     "dev:node": "pnpm --filter @agent-room/node dev",
-    "test": "pnpm -r test && node --test desktop/src/setup.test.mjs",
+    "test": "pnpm -r test && node --test desktop/src/setup.test.mjs site/app.test.mjs",
     "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {
