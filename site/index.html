@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#151412">
+    <title>Agent Room</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Agent Room home">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="26" height="26" rx="8" stroke="#ede8de" stroke-opacity=".3"/>
+            <circle cx="9" cy="9" r="2.5" fill="#d9a441"/><circle cx="19" cy="14" r="2.5" fill="#ede8de"/><circle cx="9" cy="19" r="2.5" fill="#ede8de"/>
+            <path d="M9 11.5V16.5M11.2 9.8L16.8 12.5M11.2 18.2L16.8 15.5" stroke="#ede8de" stroke-opacity=".5"/>
+          </svg>
+          <strong>Agent Room</strong>
+        </a>
+        <div class="connection"><span id="connection-dot"></span><span id="connection-label">Not connected</span></div>
+      </header>
+
+      <main>
+        <section id="onboarding" class="onboarding">
+          <div class="hero">
+            <div class="hero-copy">
+              <p class="eyebrow">Multi-device agent coordination</p>
+              <h1>One mission<span>Every agent in sync</span></h1>
+              <p class="lede">Lead a private repository from one room. Invite teammates in their browser, connect trusted worker devices, and see every task as it moves.</p>
+              <div class="hero-actions">
+                <a class="button primary" href="#create-room-form">Start a mission</a>
+                <a class="button ghost" href="#join-device-form">Join a teammate</a>
+              </div>
+            </div>
+            <div class="room" aria-label="Example room">
+              <div class="room-head">
+                <div class="room-goal"><b>Ship the hackathon build</b> across three devices</div>
+                <div class="code">example room</div>
+              </div>
+              <div class="route">
+                <div class="row"><span class="dot done"></span><div class="who">Supervisor <i>· Maya's laptop</i></div><div class="task">Split the goal into three tasks</div><div class="state">Done</div></div>
+                <div class="row"><span class="dot live"></span><div class="who">Frontend lead <i>· Device A</i></div><div class="task">Build the live room view</div><div class="meta">feat/room-view · 4 commits</div><div class="state">In progress</div></div>
+                <div class="row"><span class="dot done"></span><div class="who">Backend lead <i>· Device B</i></div><div class="task">Task API and websocket events</div><div class="meta">feat/task-api · PR #14 ready</div><div class="state">Ready to merge</div></div>
+                <div class="row"><span class="dot wait"></span><div class="who">Testing lead <i>· Device C</i></div><div class="task">Integration tests wait on feat/task-api</div><div class="meta">needs: shared contract decision</div><div class="state attn">Needs you</div></div>
+              </div>
+            </div>
+          </div>
+
+          <section class="guide" aria-labelledby="guide-title">
+            <div class="guide-heading">
+              <div>
+                <p class="panel-kicker">Start here</p>
+                <h2 id="guide-title">How Agent Room works</h2>
+              </div>
+              <p>You stay in control of the repository. Teammates only receive the access you choose.</p>
+            </div>
+            <ol class="guide-steps">
+              <li><span>01</span><div><strong>Create the mission</strong><p>The lead enters the goal and private GitHub repository, then keeps the owner token private.</p></div></li>
+              <li><span>02</span><div><strong>Connect a worker</strong><p>Register a trusted Mac or PC and run its one-time connector command beside a local repository clone.</p></div></li>
+              <li><span>03</span><div><strong>Invite teammates</strong><p>Use <em>Copy invite</em> to create a single-use, 24-hour browser link for each person.</p></div></li>
+              <li><span>04</span><div><strong>Assign and review</strong><p>Teammates create bounded tasks for online workers. The lead reviews GitHub evidence and approvals.</p></div></li>
+            </ol>
+            <div class="access-guide">
+              <article>
+                <p class="access-label browser">Browser teammate</p>
+                <h3>No repository download</h3>
+                <p>Can join the room and assign tasks. Cannot register devices, reveal credentials, or access the private repository.</p>
+              </article>
+              <article>
+                <p class="access-label worker">Worker device</p>
+                <h3>Runs tasks on local code</h3>
+                <p>Needs its own connector command and local repository clone. Register only devices and people you trust with the code.</p>
+              </article>
+              <aside><strong>Keep credentials private.</strong> Never send owner tokens, device tokens, connector commands, GitHub passwords, or SSH keys. Generate a separate browser invite for every teammate.</aside>
+            </div>
+          </section>
+
+          <div class="onboarding-grid">
+            <form id="create-room-form" class="panel form-panel">
+              <p class="panel-kicker">New mission</p>
+              <h2>Create a room</h2>
+              <label>Mission goal<textarea name="goal" required maxlength="2000" placeholder="Ship the hackathon build across three devices"></textarea></label>
+              <label>GitHub repository<input name="githubRepository" required maxlength="240" placeholder="owner/repository"></label>
+              <label>Your name<input name="ownerName" required maxlength="80" placeholder="Room owner"></label>
+              <button class="button primary" type="submit">Create mission room</button>
+            </form>
+            <form id="connect-room-form" class="panel form-panel">
+              <p class="panel-kicker">Return to mission</p>
+              <h2>Open an existing room</h2>
+              <label>Room ID<input name="roomId" required placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
+              <label>Room owner token<input name="adminToken" required type="password" autocomplete="off"></label>
+              <label><span>Join code <span class="optional">optional</span></span><input name="joinCode" maxlength="6" placeholder="ABC123"></label>
+              <button class="button secondary" type="submit">Open control room</button>
+            </form>
+            <form id="join-device-form" class="panel form-panel join-panel">
+              <p class="panel-kicker">Teammate invite</p>
+              <h2>Join in your browser</h2>
+              <p>No repository download or local connector required.</p>
+              <div class="join-grid">
+                <label>Room ID<input name="roomId" required placeholder="From your teammate's invite"></label>
+                <label>Private invite token<input name="inviteToken" required type="password" autocomplete="off"></label>
+                <label>Your name<input name="name" required maxlength="80" placeholder="Teammate"></label>
+              </div>
+              <button class="button primary" type="submit">Open shared mission</button>
+              <div id="join-device-result" class="credential-box hidden"></div>
+            </form>
+          </div>
+        </section>
+
+        <section id="dashboard" class="dashboard hidden">
+          <div class="mission-header">
+            <div><p class="eyebrow">Active mission</p><h1 id="mission-goal"></h1></div>
+            <div class="mission-actions"><button id="copy-invite" class="button ghost">Copy invite</button><button id="leave-room" class="button ghost danger">Leave room</button></div>
+          </div>
+
+          <div id="stats" class="stats"></div>
+
+          <div class="dashboard-grid">
+            <section class="panel span-2">
+              <div class="section-heading"><div><p class="panel-kicker">Work graph</p><h2>Tasks</h2></div><button id="new-task-toggle" class="button primary small">New task</button></div>
+              <form id="new-task-form" class="inline-form hidden">
+                <label>Title<input name="title" required maxlength="160"></label>
+                <label class="wide">Description<textarea name="description" required maxlength="8000"></textarea></label>
+                <label>Target session<select name="target" required></select></label>
+                <label>Approval gate<select name="requiredApprovalKind"><option value="">None</option><option value="integration">Integration</option><option value="testing">Testing</option><option value="deployment">Deployment</option></select></label>
+                <label class="wide"><span>Dependencies <span class="optional">optional; hold Cmd/Ctrl to select several</span></span><select name="dependencies" multiple size="3"></select></label>
+                <button class="button primary" type="submit">Assign task</button>
+              </form>
+              <div id="tasks" class="task-board"></div>
+            </section>
+
+            <section id="owner-approvals" class="panel">
+              <div class="section-heading"><div><p class="panel-kicker">Resilience</p><h2>Supervisor</h2></div></div>
+              <div id="supervisor"></div>
+            </section>
+
+            <section class="panel">
+              <div class="section-heading"><div><p class="panel-kicker">Team</p><h2>Devices & sessions</h2></div><button id="register-device-toggle" class="button ghost small">Add</button></div>
+              <form id="register-device-form" class="stack-form hidden">
+                <label>Join code<input name="joinCode" required maxlength="6"></label>
+                <label>Device name<input name="name" required placeholder="Medhansh's MacBook"></label>
+                <label>Owner name<input name="ownerName" required></label>
+                <label>Session ID<input name="sessionId" required value="lead"></label>
+                <label>Runtime<select name="runtime"><option>codex</option><option>claude</option><option>gemini</option><option>kiro</option><option>other</option></select></label>
+                <button class="button secondary" type="submit">Register device</button>
+              </form>
+              <div id="device-command" class="credential-box hidden"></div>
+              <div id="devices" class="device-list"></div>
+            </section>
+
+            <section class="panel">
+              <div class="section-heading"><div><p class="panel-kicker">Human gates</p><h2>Approvals</h2></div></div>
+              <label class="token-field"><span>Decision token <span class="optional">room or device owner</span></span><input id="decision-token" type="password" autocomplete="off"></label>
+              <div id="approvals" class="approval-list"></div>
+            </section>
+
+            <section class="panel">
+              <div class="section-heading"><div><p class="panel-kicker">Needs you</p><h2>Attention</h2></div></div>
+              <div id="attention" class="attention-list"></div>
+            </section>
+          </div>
+        </section>
+      </main>
+      <div id="toast" role="status" aria-live="polite"></div>
+    </div>
+    <script src="/app.js" defer></script>
+  </body>
+</html>
