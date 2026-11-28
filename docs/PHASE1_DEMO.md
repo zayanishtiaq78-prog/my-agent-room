@@ -86,3 +86,10 @@ connectors pushed to two distinct feature branches. The reviewer rejected one
 submission, the connector received the revision on the same branch, and the
 reviewer merged all three tasks after validation. The run used fixture
 executables for the workers and reviewer.
+
+A second smoke run simulated token exhaustion with two local connector
+processes. The first adapter wrote a partial file and exited with code 42.
+The second imported the first device's checkpoint on its own branch, passed
+a review revision, and continued through the remaining backlog. The host
+reviewer merged the checkpoint file and final changes into the temporary
+repository's default branch.

@@ -158,3 +158,19 @@ returns a revision to the same task and branch. A successful review may
 optionally push the tested merge using a normal, non-force Git push. The remote
 rejects the push if the default branch advanced incompatibly, and the reviewer
 checks again against the latest base. Use a single host review process per room.
+
+### Cross-device handoff
+
+Token exhaustion is a persisted task transition. The scheduler prioritizes
+waiting handoffs over new backlog tasks, excludes every device that exhausted
+the current task, and assigns a fresh command ID with the replacement's normal
+feature branch. The replacement verifies that the reported Git commit is
+reachable from the checkpoint branch before importing it. The room rejects
+late progress or reviews submitted with contributor credentials.
+
+The checkpoint design follows Temporal's pattern of resuming from saved
+progress. Celery's redelivery guidance informed the distinction between
+accepting a handoff report twice and assigning the task twice. Agent Room uses
+its existing local store and Git remote for these behaviors. [Temporal activity
+checkpoints](https://github.com/temporal-sa/temporal-design-patterns/blob/main/docs/long-running-activity.md)
+[Celery task redelivery](https://github.com/celery/celery/blob/main/docs/userguide/tasks.rst)

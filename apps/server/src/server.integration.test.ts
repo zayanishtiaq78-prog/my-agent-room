@@ -237,3 +237,66 @@ it("dispatches an approved roadmap and returns commit-specific review revisions 
     await app.close();
   }
 });
+
+it("queues token exhaustion while paused and hands off only to a compatible agent on another device", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "agent-room-handoff-"));
+  const app = await buildApp(join(directory, "state.json"), { logger: false });
+  const address = await app.listen({ host: "127.0.0.1", port: 0 });
+  const connected: WebSocket[] = [];
+  try {
+    const create = await app.inject({
+      method: "POST", url: "/api/rooms",
+      payload: { goal: "Build notes", ownerName: "Host", repository: "https://example.com/notes.git" },
+    });
+    const { roomId, adminToken, joinCode } = create.json();
+    const url = `/api/rooms/${roomId}`;
+    const owner = { authorization: `Bearer ${adminToken}` };
+    const post = (path: string, payload: object, headers = owner) =>
+      app.inject({ method: "POST", url: url + path, headers, payload });
+    const register = async (name: string, capabilities: string[], extraSession = false) => {
+      const session = { id: "local", name, role: "Contributor", runtime: "other", capabilities };
+      const result = (await post("/devices", {
+        joinCode, name, ownerName: name, sessions: extraSession ? [session, { ...session, id: "second" }] : [session],
+      })).json();
+      const { deviceId, deviceToken } = result;
+      const connection = await connect(address, { roomId, deviceId, deviceToken });
+      connected.push(connection.socket);
+      return { ...connection, deviceId, headers: { authorization: `Bearer ${deviceToken}`, "x-agent-device": deviceId } };
+    };
+
+    const first = await register("First device", ["backend"], true);
+    expect((await post("/roadmap", { prompt: "Build notes" })).statusCode).toBe(200);
+    expect((await post("/execution", { action: "approve" })).statusCode).toBe(200);
+    const original = await first.inbox.waitFor("task.assigned");
+    if (original.type !== "task.assigned") throw new Error("Expected assignment");
+    const path = `/tasks/${original.task.id}`;
+    const commit = "a".repeat(40);
+    const handoff = { commandId: original.commandId, summary: "Finish the API", commit };
+
+    const incompatible = await register("UI device", ["frontend"]);
+    expect((await post(path + "/handoff", handoff, incompatible.headers)).statusCode).toBe(400);
+    expect((await post("/execution", { action: "pause" })).statusCode).toBe(200);
+    expect((await post(path + "/handoff", handoff, first.headers)).statusCode).toBe(200);
+    const replacement = await register("Replacement", ["backend"]);
+    const state = (await app.inject({ url, headers: owner })).json();
+    expect(state.tasks.find((task: { id: string }) => task.id === original.task.id).status).toBe("waiting_for_agent");
+    expect(replacement.inbox.received.some((message) => message.type === "task.assigned")).toBe(false);
+    expect((await post("/execution", { action: "approve" })).statusCode).toBe(200);
+    const reassigned = await replacement.inbox.waitFor("task.assigned");
+    expect(reassigned).toMatchObject({
+      type: "task.assigned",
+      task: { id: original.task.id, targetDeviceId: replacement.deviceId, checkpoint: { branch: original.task.branch, commit } },
+    });
+    if (reassigned.type !== "task.assigned") throw new Error("Expected handoff");
+    expect(reassigned.commandId).not.toBe(original.commandId);
+    expect(reassigned.task.branch).not.toBe(original.task.branch);
+    expect((await post(path + "/handoff", handoff, first.headers)).statusCode).toBe(200);
+    expect((await post(path + "/progress", { status: "review", summary: "Stale", commit }, first.headers)).statusCode).toBe(401);
+    expect((await post(path + "/progress", { status: "review", summary: "Ready", commit }, replacement.headers)).statusCode).toBe(200);
+    expect((await post(path + "/review", { decision: "approve", feedback: "Passed", commit }, replacement.headers)).statusCode).toBe(401);
+    expect((await post(path + "/review", { decision: "approve", feedback: "Passed", commit })).statusCode).toBe(200);
+  } finally {
+    for (const socket of connected) socket.close();
+    await app.close();
+  }
+});

@@ -45,8 +45,10 @@ export async function git(directory: string, ...args: string[]) {
   return stdout.trim();
 }
 
-export function runAdapter(executable: string, directory: string, input: object) {
-  return new Promise<void>((resolve, reject) => {
+const tokenExhaustedExitCode = 42;
+
+export function runAdapter(executable: string, directory: string, input: object, worker = false) {
+  return new Promise<"complete" | "token_exhausted">((resolve, reject) => {
     const child = spawn(executable, [], {
       cwd: directory, env: environment, stdio: ["pipe", "inherit", "inherit"],
       timeout: 15 * 60_000,
@@ -54,7 +56,8 @@ export function runAdapter(executable: string, directory: string, input: object)
     child.once("error", reject);
     child.stdin.on("error", reject);
     child.once("close", (code, signal) => {
-      if (code === 0) resolve();
+      if (code === 0) resolve("complete");
+      else if (worker && code === tokenExhaustedExitCode) resolve("token_exhausted");
       else reject(new Error(`Local adapter exited with ${signal ?? code}`));
     });
     child.stdin.end(JSON.stringify(input));
@@ -71,37 +74,73 @@ export async function runAssignment(
     request(`/tasks/${task.id}/progress`, { status, summary, commit, commandId: assignment.commandId });
   try {
     if (!task.repository || !task.branch) throw new Error("Task needs a repository and feature branch");
+    await report("coding", "Preparing the assigned feature branch");
     const directory = await checkout(task.repository);
     console.log(`Task checkout: ${directory}`);
     const existing = await git(directory, "ls-remote", "--heads", "origin", task.branch);
     if (existing) {
       await git(directory, "switch", "--track", "-c", task.branch, `origin/${task.branch}`);
-      try {
-        await git(directory, "merge", "--no-edit", "origin/HEAD");
-      } catch (error) {
-        if (!await git(directory, "diff", "--name-only", "--diff-filter=U")) throw error;
-      }
     } else {
       await git(directory, "switch", "-c", task.branch);
     }
-    await report("coding", "Working on the assigned feature branch");
+    if (task.checkpoint) {
+      const { branch, commit } = task.checkpoint;
+      await git(directory, "fetch", "origin", `refs/heads/${branch}`);
+      await git(directory, "merge-base", "--is-ancestor", commit, "FETCH_HEAD");
+      await mergeForWorker(directory, commit);
+    }
+    if (existing && !await git(directory, "diff", "--name-only", "--diff-filter=U")) {
+      await mergeForWorker(directory, "origin/HEAD");
+    }
     const conflicts = await git(directory, "diff", "--name-only", "--diff-filter=U");
     const snapshot = await request() as { messages: Array<{ author: string; text: string }> };
-    await runAdapter(adapter, directory, {
+    const outcome = await runAdapter(adapter, directory, {
       ...task, conflicts: conflicts ? conflicts.split("\n") : [], messages: snapshot.messages.slice(-20),
-    });
-    if (await git(directory, "branch", "--show-current") !== task.branch) {
-      throw new Error("The adapter switched away from the assigned branch");
+    }, true);
+    if (outcome === "token_exhausted") {
+      let commit: string | undefined;
+      try {
+        commit = await saveWork(directory, task.branch, "Checkpoint before agent handoff");
+        await git(directory, "push", "origin", `HEAD:refs/heads/${task.branch}`);
+      } catch (error) {
+        console.error("Could not publish handoff checkpoint:", error);
+        commit = undefined;
+      }
+      await request(`/tasks/${task.id}/handoff`, {
+        commandId: assignment.commandId,
+        summary: commit ? "Resume from the saved Git checkpoint." : "No new checkpoint was pushed. Resume from the last available work.",
+        commit,
+      });
+      return;
     }
-    await git(directory, "add", "--all");
-    if (await git(directory, "status", "--porcelain")) {
-      await git(directory, "commit", "-m", task.title);
-    }
-    const commit = await git(directory, "rev-parse", "HEAD");
+    const commit = await saveWork(directory, task.branch, task.title);
+    await report("coding", "Publishing the feature branch for host validation");
     await git(directory, "push", "origin", `HEAD:refs/heads/${task.branch}`);
     await report("review", "Pushed the feature branch for review", commit);
   } catch (error) {
     console.error(error);
     await report("blocked", "Local execution failed. Check the connector logs.");
+  }
+}
+
+async function saveWork(directory: string, branch: string, message: string) {
+  if (await git(directory, "branch", "--show-current") !== branch) {
+    throw new Error("The adapter switched away from the assigned branch");
+  }
+  if (await git(directory, "diff", "--name-only", "--diff-filter=U")) {
+    throw new Error("The checkout still has unresolved merge conflicts");
+  }
+  await git(directory, "add", "--all");
+  if (await git(directory, "status", "--porcelain")) {
+    await git(directory, "commit", "-m", message);
+  }
+  return git(directory, "rev-parse", "HEAD");
+}
+
+async function mergeForWorker(directory: string, source: string) {
+  try {
+    await git(directory, "merge", "--no-edit", source);
+  } catch (error) {
+    if (!await git(directory, "diff", "--name-only", "--diff-filter=U")) throw error;
   }
 }

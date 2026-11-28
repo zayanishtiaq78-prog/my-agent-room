@@ -4,7 +4,7 @@ import Fastify, { type FastifyServerOptions } from "fastify";
 import websocket from "@fastify/websocket";
 import {
   createRoomRequestSchema, createTaskRequestSchema, deviceMessageSchema, registerDeviceRequestSchema,
-  chatRequestSchema, executionRequestSchema, progressRequestSchema, reviewRequestSchema, roadmapRequestSchema,
+  chatRequestSchema, executionRequestSchema, handoffRequestSchema, progressRequestSchema, reviewRequestSchema, roadmapRequestSchema,
   type ServerMessage,
 } from "@agent-room/protocol";
 import { RoomStore, StoreError, type TaskRecord } from "./store.js";
@@ -103,6 +103,15 @@ export async function buildApp(
     return { ok: true };
   });
 
+  app.post<{ Params: { roomId: string; taskId: string } }>("/api/rooms/:roomId/tasks/:taskId/handoff", async (request) => {
+    const deviceId = deviceHeader(request.headers["x-agent-device"]);
+    if (!deviceId) throw new StoreError("unauthorized_device", "Missing device ID");
+    await store.handoff(request.params.roomId, deviceId, bearer(request.headers.authorization),
+      request.params.taskId, handoffRequestSchema.parse(request.body));
+    await dispatch(request.params.roomId);
+    return { ok: true };
+  });
+
   app.post<{ Params: { roomId: string; taskId: string } }>("/api/rooms/:roomId/tasks/:taskId/review", async (request) => {
     const task = await store.review(request.params.roomId, bearer(request.headers.authorization), request.params.taskId,
       reviewRequestSchema.parse(request.body));
@@ -182,6 +191,7 @@ function assignedMessage(task: TaskRecord): ServerMessage {
     task: {
       id: task.id, title: task.title, description: task.instructions ? `${task.description}\n\nReview feedback: ${task.instructions}` : task.description,
       repository: task.repository, branch: task.branch,
+      checkpoint: task.checkpoint, handoffSummary: task.handoffSummary,
       targetDeviceId: task.targetDeviceId, targetSessionId: task.targetSessionId,
     },
   };

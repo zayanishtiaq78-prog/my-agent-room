@@ -64,6 +64,18 @@ export const deviceMessageSchema = z.discriminatedUnion("type", [
 
 export type DeviceMessage = z.infer<typeof deviceMessageSchema>;
 
+const commitSchema = z.string().regex(/^[a-f0-9]{40}$/);
+const checkpointSchema = z.object({
+  branch: z.string().regex(/^agent-room\/[a-f0-9-]{36}\/[a-f0-9]{12}$/),
+  commit: commitSchema,
+});
+
+export const handoffRequestSchema = z.object({
+  commandId: z.string().uuid(),
+  summary: z.string().trim().min(1).max(2_000),
+  commit: commitSchema.optional(),
+});
+
 export const serverMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("room.welcome"), roomId: z.string().uuid(), deviceId: z.string().uuid() }),
   z.object({
@@ -77,6 +89,8 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
       targetSessionId: z.string(),
       repository: z.string().optional(),
       branch: z.string().optional(),
+      checkpoint: checkpointSchema.optional(),
+      handoffSummary: z.string().optional(),
     }),
   }),
   z.object({ type: z.literal("error"), code: z.string(), message: z.string() }),
@@ -105,7 +119,7 @@ export const chatRequestSchema = z.object({ text: z.string().trim().min(1).max(2
 export const reviewRequestSchema = z.object({
   decision: z.enum(["approve", "revise"]),
   feedback: z.string().trim().min(1).max(2_000),
-  commit: z.string().regex(/^[a-f0-9]{40}$/),
+  commit: commitSchema,
 });
 export const progressRequestSchema = z.discriminatedUnion("status", [
   z.object({
@@ -118,6 +132,6 @@ export const progressRequestSchema = z.discriminatedUnion("status", [
     status: z.literal("review"),
     commandId: z.string().uuid().optional(),
     summary: z.string().trim().min(1).max(2_000),
-    commit: z.string().regex(/^[a-f0-9]{40}$/),
+    commit: commitSchema,
   }),
 ]);

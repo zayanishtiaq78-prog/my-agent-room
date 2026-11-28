@@ -22,7 +22,7 @@ let lastFeed = "";
 let lastRoadmap = "";
 let noticeTimer;
 const statuses = {
-  assigned: "Assigned", acknowledged: "Received", coding: "Coding", testing: "Running tests",
+  waiting_for_agent: "Waiting for another device", assigned: "Assigned", acknowledged: "Received", coding: "Coding", testing: "Running tests",
   blocked: "Troubleshooting", review: "In review", approved: "Approved",
 };
 
@@ -115,7 +115,8 @@ function render() {
     for (const session of device.sessions) {
       const task = tasks.find((item) => item.targetDeviceId === device.id && item.targetSessionId === session.id && item.status !== "approved");
       cards.push(tile(session.name, session.role, device.ownerName,
-        device.status === "offline" ? "Offline" : statuses[task?.status] ?? "Idle", [task?.file, task?.branch].filter(Boolean).join(" · ")));
+        device.exhaustedSessions?.includes(session.id) ? "Out of tokens"
+          : device.status === "offline" ? "Offline" : statuses[task?.status] ?? "Idle", [task?.file, task?.branch].filter(Boolean).join(" · ")));
     }
   }
   $("#agents").replaceChildren(...cards);

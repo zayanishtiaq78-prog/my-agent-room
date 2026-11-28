@@ -11,6 +11,7 @@ type DeviceRecord = {
   sessions: AgentSession[];
   status: "online" | "offline";
   lastSeenAt: string;
+  exhaustedSessions?: string[];
 };
 
 export type TaskRecord = {
@@ -20,11 +21,15 @@ export type TaskRecord = {
   description: string;
   targetDeviceId: string;
   targetSessionId: string;
-  status: "assigned" | "acknowledged" | "coding" | "testing" | "blocked" | "review" | "approved";
+  status: "assigned" | "acknowledged" | "coding" | "testing" | "blocked" | "review" | "approved" | "waiting_for_agent";
   repository?: string | undefined;
   branch?: string;
   roadmapIndex?: number;
   instructions?: string;
+  checkpoint?: { branch: string; commit: string };
+  handoffs?: Array<{ deviceId: string; commandId: string }>;
+  handoffSummary?: string;
+  handoffCapability?: string;
   file?: string | undefined;
   commit?: string | undefined;
   createdAt: string;
@@ -140,6 +145,9 @@ export class RoomStore {
     if (!targetDevice || !targetSession) {
       throw new StoreError("unknown_session", "The target device and session pair is not registered in this room");
     }
+    if (targetDevice.exhaustedSessions?.includes(targetSession.id)) {
+      throw new StoreError("session_exhausted", "This agent reported token exhaustion");
+    }
     const task: TaskRecord = {
       id: randomUUID(), commandId: randomUUID(), title: input.title, description: input.description,
       repository: room.repository, branch: this.branch(targetDevice, targetSession.id),
@@ -214,21 +222,47 @@ export class RoomStore {
 
   async dispatch(roomId: string) {
     const room = this.requireRoom(roomId);
-    if (room.execution !== "running" || !room.roadmap) return [];
-    const available = room.devices.filter((device) =>
-      device.status === "online" && !room.tasks.some((task) =>
-        task.targetDeviceId === device.id && task.status !== "approved"));
+    if (room.execution === "paused") return [];
+    const busy = new Set(room.tasks.filter((task) =>
+      task.status !== "approved" && task.status !== "waiting_for_agent").map((task) => task.targetDeviceId));
+    const available = room.devices.filter((device) => device.status === "online" && !busy.has(device.id));
     const dispatched: TaskRecord[] = [];
-    const backlog = room.roadmap.tasks.entries();
-    for (const [index, item] of backlog) {
-      if (room.tasks.some((task) => task.roadmapIndex === index)) continue;
-      const match = available.findIndex((device) =>
-        device.sessions.some((session) => session.capabilities.some((capability) =>
-          capability.toLowerCase() === item.capability.toLowerCase() || capability === "general")));
-      if (match === -1) continue;
-      const device = available.splice(match, 1)[0]!;
-      const session = device.sessions.find((candidate) => candidate.capabilities.some((capability) =>
-        capability.toLowerCase() === item.capability.toLowerCase() || capability === "general"))!;
+    const claim = (capability: string, excluded: string[] = []) => {
+      for (const [index, device] of available.entries()) {
+        if (excluded.includes(device.id)) continue;
+        const session = device.sessions.find((candidate) => !device.exhaustedSessions?.includes(candidate.id)
+          && (capability === "general" || candidate.capabilities.some((item) =>
+            item.toLowerCase() === capability || item.toLowerCase() === "general")));
+        if (!session) continue;
+        available.splice(index, 1);
+        return { device, session };
+      }
+    };
+
+    for (const task of room.tasks) {
+      if (task.status !== "waiting_for_agent") continue;
+      const match = claim(task.handoffCapability ?? "general", task.handoffs?.map((handoff) => handoff.deviceId));
+      if (!match) continue;
+      const { device, session } = match;
+      task.targetDeviceId = device.id;
+      task.targetSessionId = session.id;
+      task.branch = this.branch(device, session.id);
+      task.commandId = randomUUID();
+      task.acknowledgedAt = undefined;
+      task.file = undefined;
+      task.status = "assigned";
+      dispatched.push(task);
+      this.addEvent(room, "task.reassigned", { taskId: task.id, targetDeviceId: device.id, commandId: task.commandId });
+      this.addMessage(room, "Orchestrator", `${session.name} on ${device.name} is taking over ${task.title}.`);
+    }
+
+    const backlog = room.execution === "running" ? room.roadmap?.tasks ?? [] : [];
+    const started = new Set(room.tasks.map((task) => task.roadmapIndex));
+    for (const [index, item] of backlog.entries()) {
+      if (started.has(index)) continue;
+      const match = claim(item.capability.toLowerCase());
+      if (!match) continue;
+      const { device, session } = match;
       const task: TaskRecord = {
         id: randomUUID(), commandId: randomUUID(), title: item.title, description: item.description,
         targetDeviceId: device.id, targetSessionId: session.id, status: "assigned", roadmapIndex: index,
@@ -249,6 +283,33 @@ export class RoomStore {
     await this.persist();
   }
 
+  async handoff(roomId: string, deviceId: string, token: string, taskId: string, input: {
+    commandId: string; summary: string; commit?: string | undefined;
+  }) {
+    const { room, device } = this.authenticateDevice(roomId, deviceId, token);
+    const task = room.tasks.find((candidate) => candidate.id === taskId);
+    if (task?.handoffs?.some((attempt) => attempt.deviceId === deviceId && attempt.commandId === input.commandId)) return;
+    if (!task || task.targetDeviceId !== deviceId || task.commandId !== input.commandId
+      || !["assigned", "acknowledged", "coding", "testing", "blocked"].includes(task.status)) {
+      throw new StoreError("stale_handoff", "Only the current worker can hand off an unfinished assignment");
+    }
+    if (input.commit && (!task.branch || !task.repository)) {
+      throw new StoreError("invalid_checkpoint", "The current assignment has no Git branch to checkpoint");
+    }
+
+    const session = device.sessions.find((candidate) => candidate.id === task.targetSessionId);
+    (device.exhaustedSessions ??= []).push(task.targetSessionId);
+    (task.handoffs ??= []).push({ deviceId, commandId: input.commandId });
+    task.handoffCapability ??= (room.roadmap?.tasks[task.roadmapIndex ?? -1]?.capability
+      ?? session?.capabilities.find((capability) => capability.toLowerCase() !== "general") ?? "general").toLowerCase();
+    if (input.commit && task.branch) task.checkpoint = { branch: task.branch, commit: input.commit };
+    task.handoffSummary = input.summary;
+    task.status = "waiting_for_agent";
+    this.addEvent(room, "task.token_exhausted", { taskId, deviceId, commandId: input.commandId });
+    this.addMessage(room, "Orchestrator", `${session?.name ?? device.name} ran out of tokens on ${task.title}. ${input.summary}`);
+    await this.persist();
+  }
+
   async progress(roomId: string, deviceId: string, token: string, taskId: string, input: {
     status: "coding" | "testing" | "blocked" | "review";
     summary: string; file?: string | undefined; commit?: string | undefined; commandId?: string | undefined;
@@ -257,7 +318,7 @@ export class RoomStore {
     const task = room.tasks.find((candidate) => candidate.id === taskId && candidate.targetDeviceId === deviceId);
     if (!task) throw new StoreError("unauthorized_task", "This device does not own the task");
     if (input.commandId && task.commandId !== input.commandId) throw new StoreError("stale_progress", "Assignment has changed");
-    if (task.status === "approved" || task.status === "review") {
+    if (task.status === "waiting_for_agent" || task.status === "approved" || task.status === "review") {
       if (task.commit && task.commit === input.commit) return;
       throw new StoreError("review_pending", "This submission is already under review or approved");
     }

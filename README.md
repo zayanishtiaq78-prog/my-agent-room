@@ -141,3 +141,20 @@ repository owner.
 
 See [the architecture and message flow](docs/ARCHITECTURE.md#orchestrated-workspace)
 and [the original two-device federation demo](docs/PHASE1_DEMO.md).
+
+### Token exhaustion and handoff
+
+Have the local worker executable exit with code `42` when its model reports
+a token or context limit. The connector attempts to commit and push partial
+work from its checkout before notifying the room. The host scheduler gives the
+same task to a compatible online agent on another registered device. The new
+agent gets a fresh assignment ID and imports the exact checkpoint commit into
+its own branch. If a new checkpoint cannot be pushed, the last published
+checkpoint, when present, stays available.
+
+A handoff waits while dispatch is paused or every compatible device is busy or
+offline. A session that reports token exhaustion is excluded from new
+assignments in that room. When its model budget is available again, the user
+can register a fresh connector. Model adapters must map their provider's
+token-limit result to exit code `42`; a generic adapter failure still reports a
+blocker. Review and merge authority stays with the room owner.
