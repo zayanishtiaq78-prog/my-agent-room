@@ -8,8 +8,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
-    <link rel="stylesheet" href="/styles.css?v=17">
-    <link rel="stylesheet" href="/extras.css?v=17">
+    <link rel="stylesheet" href="/styles.css?v=24">
+    <link rel="stylesheet" href="/extras.css?v=24">
   </head>
   <body>
     <div class="shell">
@@ -64,7 +64,7 @@
         <p>Agent Room is free for hackathons and small teams. There is no sign-up wall: the <a href="/room.html">sandbox</a> runs in your browser with example data.</p>
       </main>
     </div>
-    <script src="/shared.js?v=17"></script>
+    <script src="/shared.js?v=24"></script>
     <script>
       const cmds = {
         mac: "git clone git@github.com:YOUR-ORG/YOUR-REPO.git ~/agent-room-work\ncd ~/agent-room-work\n\nAGENT_ROOM_SERVER=https://YOUR-ROOM-SERVER \\\nAGENT_ROOM_ID=<room id> \\\nAGENT_ROOM_DEVICE_ID=<device id> \\\nAGENT_ROOM_DEVICE_TOKEN=<one-time token> \\\nAGENT_ROOM_AUTO_RUN=true \\\nAGENT_ROOM_WORKDIR=$PWD \\\nnpm exec --yes --package=pnpm@10.28.2 -- pnpm dev:node",

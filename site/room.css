@@ -73,7 +73,7 @@
 .rp-card strong { font-size: 20px; }
 .rp-card p { margin: 8px 0 16px; color: #c0c6cf; }
 .rbar { height: 6px; background: rgba(255, 255, 255, .12); border-radius: 3px; overflow: hidden; }
-.rbar i { display: block; height: 100%; background: #91a2ff; transition: width .4s; }
+.rbar i { display: block; height: 100%; background: #91a2ff; }
 .inv { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--line); }
 .inv:first-child { border-top: 0; }
 .inv code { flex: 1 1 260px; }
@@ -88,3 +88,6 @@ body.ro .button.primary, body.ro .qact, body.ro .say, body.ro #inv-new { opacity
   .assign { grid-template-columns: 1fr; }
   .rp-steps { grid-template-columns: 1fr 1fr; }
 }
+.rtop { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.rpct { font: 600 28px var(--mono); letter-spacing: -.02em; color: #91a2ff; }
+.rof { display: block; margin-top: 8px; color: #c0c6cf; font-size: 13px; }

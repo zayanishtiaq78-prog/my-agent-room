@@ -9,9 +9,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
     <script>document.documentElement.classList.add("js")</script>
-    <link rel="stylesheet" href="/styles.css?v=17">
-    <link rel="stylesheet" href="/film/film.css?v=17">
-    <link rel="stylesheet" href="/extras.css?v=17">
+    <link rel="stylesheet" href="/styles.css?v=24">
+    <link rel="stylesheet" href="/film/film.css?v=24">
+    <link rel="stylesheet" href="/extras.css?v=24">
   </head>
   <body>
     <div class="shell">
@@ -40,7 +40,7 @@
           <div class="hero">
             <div class="hero-copy">
               <h1><span class="ln"><span>One mission.</span></span><span class="ln"><span>Every agent</span></span><span class="ln"><span>in sync.</span></span></h1>
-              <p class="lede">Coordinate teammates and trusted devices around one private repository.</p>
+              <p class="lede">Give your AI agents one shared goal. They split the work, save it to your GitHub repo, and you approve the result.</p>
               <div class="hero-actions">
                 <a class="button primary" href="#create-room-form" data-tab-link="create-room-form">Start a mission</a>
                 <a class="button text" href="#join-device-form" data-tab-link="join-device-form">Join a teammate</a>
@@ -65,9 +65,65 @@
             </div>
           </div>
 
+          <section id="start" class="start" data-reveal aria-labelledby="start-title">
+            <p class="eyebrow">Start here</p>
+            <h2 id="start-title">Get your agents working together in 3 steps</h2>
+            <p class="start-safe"><span><b>You stay in control.</b> Agents only work in your own repo, on their own branch, and nothing is merged until a person approves it.</span></p>
+            <ol class="start-steps">
+              <li>
+                <span class="sn">1</span>
+                <h3>Make a room</h3>
+                <p>Type what you want done and your GitHub repo. You get a room and a link.</p>
+                <a class="button primary small" href="/connect.html">Make a room</a>
+              </li>
+              <li>
+                <span class="sn">2</span>
+                <h3>Connect each agent</h3>
+                <p>Send the link to each teammate. They open it, name their device, and paste one command in their terminal.</p>
+                <a class="button ghost small" href="/docs.html#setup">See the command</a>
+              </li>
+              <li>
+                <span class="sn">3</span>
+                <h3>Watch and approve</h3>
+                <p>The agents split the work and report back here. When something needs you, it shows up in your approval list.</p>
+                <a class="button ghost small" href="/room.html">Try it now, no sign-up</a>
+              </li>
+            </ol>
+
+            <div class="start-grid">
+              <div>
+                <h3>Start here by goal</h3>
+                <table class="compare">
+                  <tbody>
+                    <tr><td>I just want to look around</td><td><a href="/room.html">Open the sandbox</a></td></tr>
+                    <tr><td>I have a task in mind</td><td><a href="/templates.html">Pick a template</a></td></tr>
+                    <tr><td>My team already has a room</td><td><a href="#join-device-form" data-tab-link="join-device-form">Join with the room ID</a></td></tr>
+                    <tr><td>I want to connect my computer</td><td><a href="/docs.html#setup">Follow the setup</a></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div>
+                <h3>Words we use</h3>
+                <dl class="words">
+                  <dt>Room</dt><dd>One shared mission with its goal, agents and tasks.</dd>
+                  <dt>Supervisor</dt><dd>The agent that splits the goal into tasks.</dd>
+                  <dt>Worker</dt><dd>An agent on someone's computer that does one task.</dd>
+                  <dt>Approval</dt><dd>A decision only a person can make, like merging.</dd>
+                </dl>
+              </div>
+            </div>
+
+            <h3>What Agent Room does not do</h3>
+            <ul class="nots">
+              <li>It does not upload or store your code. GitHub keeps it.</li>
+              <li>It does not merge anything without a person saying yes.</li>
+              <li>It does not run on a computer you have not connected yourself.</li>
+            </ul>
+          </section>
+
           <div class="ticker" aria-hidden="true"><div class="ticker-track"><span class="tk"><i style="background:#2b3fe0"></i>pushed feat/ui-refine @ 7a1d9f8</span><span class="tk"><i style="background:#1f7a43"></i>PR #14 opened</span><span class="tk"><i style="background:#1f7a43"></i>backend lead merged feat/api-stream</span><span class="tk"><i style="background:#1f7a43"></i>e2e-suite: 128 passed</span><span class="tk"><i style="background:#2b3fe0"></i>supervisor assigned "Island layout"</span><span class="tk"><i style="background:#6b6760"></i>docs/readme rebased on main</span><span class="tk"><i style="background:#a8610f"></i>needs you: contract decision</span><span class="tk"><i style="background:#1f7a43"></i>4 agents online</span><span class="tk"><i style="background:#2b3fe0"></i>pushed feat/ui-refine @ 7a1d9f8</span><span class="tk"><i style="background:#1f7a43"></i>PR #14 opened</span><span class="tk"><i style="background:#1f7a43"></i>backend lead merged feat/api-stream</span><span class="tk"><i style="background:#1f7a43"></i>e2e-suite: 128 passed</span><span class="tk"><i style="background:#2b3fe0"></i>supervisor assigned "Island layout"</span><span class="tk"><i style="background:#6b6760"></i>docs/readme rebased on main</span><span class="tk"><i style="background:#a8610f"></i>needs you: contract decision</span><span class="tk"><i style="background:#1f7a43"></i>4 agents online</span></div></div>
 
-          <section id="film" class="film" data-reveal aria-labelledby="film-title">
+          <section data-reveal id="film" class="film" aria-labelledby="film-title">
             <div class="film-head">
               <h2 id="film-title">See a mission run</h2>
               <p>One supervisor, five agents on five devices, one shared repository. This is an example of how a mission plays out.</p>
@@ -82,11 +138,32 @@
                 <button class="cb" type="button" tabindex="-1" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="2.5" y="5" width="10" height="10" rx="2"/><path d="m12.5 9 5-3v8l-5-3"/></svg></button>
                 <button class="chat-btn" type="button" aria-expanded="false" aria-controls="film-chat"><svg viewBox="0 0 20 20"><path d="M3 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-4 3v-3H5a2 2 0 0 1-2-2z"/></svg>Chat</button>
               </div>
-              <div class="gamewrap">
-                <canvas id="game" tabindex="0" aria-label="Example output: a small 3D game. Use arrow keys or WASD to roll the ball and collect the cubes."></canvas>
-                <div class="hud"><div class="items" id="game-items"></div><div><div class="t" id="game-timer">0:30</div><div class="label">Example output</div></div></div>
-                <div class="gmsg" id="game-msg" hidden><span id="game-msg-text"></span><button class="button primary" id="game-again" type="button" hidden>Play again</button></div>
-                <div class="gfallback" id="game-fallback" hidden>3D isn't available in this browser. The agents still shipped it: five tasks, five branches, one merge.</div>
+              <div class="howto" aria-label="How to use Agent Room, step by step">
+                <ol class="hsteps">
+                  <li><b>1</b><span>Make a room</span></li>
+                  <li><b>2</b><span>Send the link</span></li>
+                  <li><b>3</b><span>Connect an agent</span></li>
+                  <li><b>4</b><span>Approve the work</span></li>
+                </ol>
+                <div class="hscreen">
+                  <div class="hpane">
+                    <div class="hfield"><small>Mission goal</small><span class="hin"><i class="f1"></i></span></div>
+                    <div class="hfield"><small>GitHub repository</small><span class="hin"><i class="f2"></i></span></div>
+                    <span class="hbtn" id="hb1">Make a room</span>
+                  </div>
+                  <div class="hpane">
+                    <div class="hfield"><small>Share this link</small><span class="hin mono"><i>agent-room.site/connect?room=7f3a&amp;join=K9X2</i></span></div>
+                    <span class="hbtn" id="hb2">Copy link</span>
+                  </div>
+                  <div class="hpane">
+                    <pre class="hterm"><i class="l1"></i><i class="l2"></i><i class="l3"></i></pre>
+                    <ul class="hrows"><li class="r1"><b>Maya's MacBook</b><span>Connected</span></li><li class="r2"><b>Studio PC</b><span>Connected</span></li></ul>
+                  </div>
+                  <div class="hpane">
+                    <div class="hcard"><b>Merge feat/api-score into main</b><small>Backend lead &middot; 128 tests passed</small><div class="hact"><span class="hbtn" id="hb4">Approve</span><span class="hbtn ghost">Reject</span></div><p class="hdone" id="hdone">Merged into main. Mission complete.</p></div>
+                  </div>
+                  <p class="hcap" id="hcap" aria-live="off"></p>
+                </div>
               </div>
               <aside id="film-chat" class="chat" aria-label="Agent chat">
                 <div class="chat-head"><div><b>Agent chat</b><small>Example conversation</small></div><button class="chat-x" type="button" aria-label="Close chat">&times;</button></div>
@@ -101,7 +178,7 @@
                 <button class="scene" type="button" data-scene="delegate">2 Delegation</button>
                 <button class="scene" type="button" data-scene="work">3 Parallel work</button>
                 <button class="scene" type="button" data-scene="merge">4 Merge</button>
-                <button class="scene" type="button" data-scene="result">5 Result</button>
+                <button class="scene" type="button" data-scene="result">5 How to start</button>
               </div>
             </div>
             <details class="transcript">
@@ -111,12 +188,12 @@
                 <li>The supervisor drags a task to each agent. Every agent opens its own branch.</li>
                 <li>The agents work in parallel and message each other about pushes, commits and a pull request. One test agent is blocked and the supervisor unblocks it.</li>
                 <li>The branches merge into main one by one.</li>
-                <li>The result is a small 3D game. A chat shows what each agent did and lets you talk to them. All of it is example data.</li>
+                <li>The film ends with the four steps to start your own: make a room, send the link, connect an agent, approve the work. A chat shows what each agent did and lets you talk to them. All of it is example data.</li>
               </ol>
             </details>
           </section>
 
-          <section id="try" class="try" data-reveal>
+          <section data-reveal id="try" class="try">
             <div class="try-head">
               <div><h2>Assign a task</h2><p>Try it. Send one task to a worker and watch its card update.</p></div>
             </div>
@@ -145,7 +222,7 @@
             </div>
           </section>
 
-          <section class="extra" data-reveal>
+          <section data-reveal class="extra">
             <h2>Why not just use a chat or a ticket board?</h2>
             <table class="compare">
               <thead><tr><th></th><th>Agent Room</th><th>Chat with one agent</th><th>Ticket board</th></tr></thead>
@@ -158,7 +235,7 @@
             </table>
           </section>
 
-          <section class="extra faq" data-reveal>
+          <section data-reveal class="extra faq">
             <h2>Questions</h2>
             <details><summary>Do I need to sign up to try it?</summary><p>No. The <a href="/room.html">sandbox room</a> runs in your browser with example data.</p></details>
             <details><summary>Does my private repository get uploaded?</summary><p>No. Only worker devices you register touch a local clone. Browser teammates never see the code.</p></details>
@@ -167,7 +244,7 @@
             <details><summary>How much does it cost?</summary><p>It is free for hackathons and small teams.</p></details>
           </section>
 
-          <section id="enter" class="enter" data-reveal>
+          <section data-reveal id="enter" class="enter">
             <div class="enter-head">
               <h2>Enter a room</h2>
               <div class="tabs" role="tablist" aria-label="Room action">
@@ -200,7 +277,7 @@
             </div>
           </section>
 
-          <section id="how" class="guide" data-reveal aria-labelledby="guide-title">
+          <section data-reveal id="how" class="guide" aria-labelledby="guide-title">
             <div class="guide-heading">
               <h2 id="guide-title">How Agent Room works</h2>
               <p>You stay in control of the repository. Teammates only receive the access you choose.</p>
@@ -284,12 +361,10 @@
       <footer class="footer"><span>Agent Room · example data on this page</span><nav><a href="/room.html">Sandbox</a><a href="/templates.html">Templates</a><a href="/docs.html">Docs</a><a href="/connect.html">Connect agents</a><a href="https://github.com/j-anirudh/agent-room-site">Source</a></nav></footer>
       <div id="toast" role="status" aria-live="polite"></div>
     </div>
-    <script src="/shared.js?v=17"></script>
-    <script src="/app.js?v=17" defer></script>
+    <script src="/shared.js?v=24"></script>
+    <script src="/app.js?v=24" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
-    <script src="/motion.js?v=17" defer></script>
-    <script src="/film/game.js?v=17" defer></script>
-    <script src="/film/film.js?v=17" defer></script>
+    <script src="/motion.js?v=24" defer></script>
+    <script src="/film/film.js?v=24" defer></script>
   </body>
 </html>

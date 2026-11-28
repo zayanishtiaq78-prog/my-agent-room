@@ -160,60 +160,118 @@
     setTimeout(() => { post(who, text); }, 500 + Math.min(text.length * 8, 900));
   });
 
-  // ---- the room agent: answers from the live state of this room (scripted, no model behind it)
-  const find = (q, words) => words.some((w) => q.includes(w));
-  const byName = (q) => agents.find((a) => find(q, [a.name.toLowerCase(), a.name.split(" ")[0].toLowerCase(), a.dev.split("'")[0].toLowerCase(), a.id === "fe" ? "frontend" : a.id === "be" ? "backend" : a.id === "qa" ? "test" : a.id === "ds" ? "level" : "docs"]));
+  // ---- the room agent: reads what you typed, answers from the live state of this room.
+  // It is scripted (no language model behind it), but it handles typos, follow-ups ("and the backend?"),
+  // several questions in one message, and it can act: assign, approve, reject, unblock, comment.
+  const lev = (a, b) => { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; };
+  const VOCAB = ["status", "progress", "blocked", "stuck", "waiting", "approve", "reject", "pending", "decision", "contract", "backend", "frontend", "testing", "design", "level", "docs", "cost", "spent", "usage", "merge", "push", "commit", "github", "assign", "unblock", "invite", "summary", "update", "online", "agents", "tests", "release", "done", "finish", "ready", "help", "hello", "thanks", "score"];
+  const fix = (w) => { if (w.length < 4 || VOCAB.includes(w)) return w; let best = w, bd = 99; for (const v of VOCAB) { const d = lev(w, v); if (d < bd && d <= (w.length > 6 ? 2 : 1)) { bd = d; best = v; } } return best; };
+  const clean = (raw) => raw.toLowerCase().replace(/[^a-z0-9$#'\s/.-]/g, " ").split(/\s+/).filter(Boolean).map(fix).join(" ");
+  const has = (q, ...ws) => ws.some((w) => new RegExp("\\b" + w).test(q));
+  const AGENT_WORDS = { fe: ["frontend", "front end", "maya", "scene", "camera"], be: ["backend", "back end", "api", "studio"], qa: ["testing", "tester", "qa", "linux", "tests"], ds: ["level", "design", "designer", "ben", "island"], dc: ["docs", "documentation", "readme", "priya", "writer"] };
+  const agentIn = (q) => agents.find((a) => AGENT_WORDS[a.id].some((w) => q.includes(w)) || q.includes(a.name.toLowerCase()));
   const taskOf = (a) => tasks.filter((t) => t.a === a.id);
-  function think(raw) {
-    const q = raw.toLowerCase(), S = "Supervisor";
-    const assignM = q.match(/^(?:assign|give|add|create|have|ask)\s+(.+?)\s+(?:to|for)\s+(.+)$/);
+  const openApprovals = () => approvals.filter((a) => a.st === "open");
+  const ctx = { agent: null, topic: null };
+  const SUGGEST = ["What's the status", "Who is blocked", "What is the backend doing", "Anything need me", "How much have we spent", "Assign write tests to testing"];
+
+  function approvalIn(q) {
+    return approvals.find((a) => a.st === "open" && ((q.includes("contract") || q.includes("score body") || q.includes("body")) && a.id === 1 || (q.includes("merge") || q.includes("api")) && a.id === 2 || (q.includes("release") || q.includes("notes") || q.includes("publish")) && a.id === 3));
+  }
+
+  function one(q, raw) {
+    const S = "Supervisor";
+    // actions first: they change the room
+    const assignM = q.match(/^(?:please )?(?:assign|give|add|create|have|ask|tell|get)\s+(?:a |the |task )?(.+?)\s+(?:to|for)\s+(.+)$/);
     if (assignM) {
-      const a = byName(assignM[2]);
+      const a = agentIn(assignM[2]);
       if (a) {
-        const title = assignM[1].replace(/^(a |the |task )/, "").replace(/^./, (c) => c.toUpperCase());
+        const title = assignM[1].replace(/^./, (c) => c.toUpperCase());
         tasks.push({ id: tasks.length + 1, title, a: a.id, st: "work", dep: null });
-        pushFeed("push", `${a.name} opened ${a.branch}`, hex()); renderTasks(); renderStats(); refreshDeps();
-        return [a.name, `On it. "${title}" is on my branch ${a.branch} now.`];
+        pushFeed("push", `${a.name} opened ${a.branch}`, hex()); refreshDeps(); renderTasks(); renderStats(); ctx.agent = a; ctx.topic = "agent";
+        return [a.name, `Got it. "${title}" is on my branch ${a.branch} now.`];
       }
-      return [S, "Which agent should take it? Try: assign add a score board to backend."];
+      return [S, `I heard "${assignM[1]}" but not who should take it. Say "assign ${assignM[1]} to backend" (frontend, backend, testing, level designer or docs).`];
     }
-    if (/^(hi|hello|hey|yo)\b/.test(q)) return [S, `Hi. ${agents.filter((a) => a.seen < 6).length} agents are online and ${approvals.filter((a) => a.st === "open").length} things need you. Ask me for status, or say "assign X to backend".`];
-    if (/thank|thanks|cheers/.test(q)) return [S, "Anytime."];
-    if (/help|what can you|commands/.test(q)) return [S, "I can tell you status, who is blocked, what each agent is doing, cost, open approvals and recent GitHub activity. I can also assign work: \"assign write tests to testing\"."];
-    if (find(q, ["block", "stuck", "waiting", "wait"])) {
+    const act = q.match(/^(?:please )?(approve|reject|ok|accept|deny|decline)\b(.*)$/);
+    if (act) {
+      const ok = /approve|ok|accept/.test(act[1]);
+      const o = openApprovals();
+      let a = approvalIn(act[2] || q) || (/\b(it|that|this|the first one)\b/.test(act[2]) || !act[2].trim() ? (ctx.topic === "approval" && ctx.approval && ctx.approval.st === "open" ? ctx.approval : o.length === 1 ? o[0] : null) : null);
+      if (!a) return [S, o.length ? `Which one? Waiting on you: ${o.map((x) => `"${x.title}"`).join("; ")}. Say "${ok ? "approve" : "reject"} the contract", "...the merge" or "...the release".` : "Nothing is waiting on you."];
+      if (RO) return [S, "This is a read-only view, so I can't change approvals."];
+      a.st = ok ? "approved" : "rejected"; unblock(a); renderQueue(); renderStats();
+      return [S, `${ok ? "Approved" : "Rejected"}: ${a.title}.${a.id === 1 && ok ? " Testing lead is unblocked." : ""}`];
+    }
+    const unb = q.match(/^(?:please )?unblock\s*(.*)$/);
+    if (unb) {
+      const a = agentIn(unb[1]) || agents.find((x) => tasks.some((t) => t.a === x.id && t.st === "blocked"));
+      const t = a && tasks.find((x) => x.a === a.id && x.st === "blocked");
+      if (!t) return [S, "Nothing is blocked."];
+      t.st = "work"; t.dep = null; renderTasks(); renderStats();
+      return [a.name, `Thanks. I'm unblocked and back on "${t.title}". Note the contract decision is still open in Approvals.`];
+    }
+    if (/^(hi|hello|hey|yo|good (morning|afternoon|evening))\b/.test(q)) return [S, `Hi. ${agents.filter((a) => a.seen < 6).length} agents are online and ${openApprovals().length} things need you. Ask me anything about the mission, or tell me what to do.`];
+    if (has(q, "thank", "thanks", "cheers", "great", "nice")) return [S, "Anytime."];
+    if (has(q, "help", "what can you", "commands", "how do i")) return [S, `Try: ${SUGGEST.map((s) => `"${s}"`).join(", ")}. I can also approve, reject and unblock.`];
+
+    // follow-ups: "and the backend?" / "what about him" / "why"
+    const named = agentIn(q);
+    if (named) ctx.agent = named;
+    const follow = /^(and|what about|how about|ok and|also)\b/.test(q) || /\b(him|her|them|that one|he|she)\b/.test(q);
+
+    if (has(q, "block", "stuck", "waiting", "wait", "why can't", "problem", "issue")) {
       const b = tasks.filter((t) => t.st === "blocked");
       if (!b.length) return [S, "Nothing is blocked right now."];
       const t = b[0], d = tasks.find((x) => x.id === t.dep), a = agents.find((x) => x.id === t.a);
-      return [a.name, `I'm blocked on "${t.title}"${d ? `, waiting for "${d.title}"` : ""}. ${approvals.find((x) => x.id === 1 && x.st === "open") ? "The contract decision in Approvals would unblock me." : ""}`.trim()];
+      ctx.agent = a; ctx.topic = "blocked";
+      return [a.name, `I'm blocked on "${t.title}"${d ? `, waiting for "${d.title}"` : ""}. ${approvals.find((x) => x.id === 1 && x.st === "open") ? "The contract decision in Approvals would unblock me. Say \"approve the contract\" if you want me to go." : ""}`.trim()];
     }
-    if (find(q, ["cost", "spend", "spent", "paid", "usage", "token", "price", "$"])) {
+    if (has(q, "cost", "spend", "spent", "paid", "usage", "bill", "money", "budget", "price")) {
+      if (named) return [named.name, `I've used $${named.cost.toFixed(2)} so far.`];
       const top = [...agents].sort((x, y) => y.cost - x.cost)[0];
+      ctx.topic = "cost";
       return [S, `Total usage is $${agents.reduce((n, a) => n + a.cost, 0).toFixed(2)}. ${top.name} has used the most at $${top.cost.toFixed(2)}.`];
     }
-    if (find(q, ["approv", "decision", "needs me", "need me", "pending", "review", "contract"])) {
-      const o = approvals.filter((a) => a.st === "open");
+    if (has(q, "approv", "decision", "need me", "needs me", "pending", "waiting on me", "my review", "contract", "inbox")) {
+      const o = openApprovals();
       if (!o.length) return [S, "Nothing is waiting on you. Everything in the queue is decided."];
-      return [S, `${o.length} waiting on you: ${o.map((a) => a.title).join("; ")}. Open the Approvals tab to decide.`];
+      ctx.topic = "approval"; ctx.approval = o[0];
+      return [S, `${o.length} waiting on you: ${o.map((a) => `${a.title} (${a.from})`).join("; ")}. You can say "approve the contract", or open the Approvals tab.`];
     }
-    if (find(q, ["merge", "pr ", "pull request", "push", "commit", "ci", "github", "passed", "tests"])) {
-      const f = feed.slice(0, 3).map((x) => x[1]).join("; ");
-      return [S, `Latest: ${f}.`];
+    if (has(q, "merge", "pr", "pull request", "push", "commit", "ci", "github", "passed", "test", "branch")) {
+      if (named && !has(q, "github", "ci", "pull")) { const t = taskOf(named).slice(-1)[0]; return [named.name, `My branch is ${named.branch}${t ? `, working on "${t.title}" (${stLabel[t.st].toLowerCase()})` : ""}.`]; }
+      ctx.topic = "github";
+      return [S, `Latest on GitHub: ${feed.slice(0, 3).map((x) => x[1]).join("; ")}.`];
     }
-    const named = byName(q);
-    if (named) {
-      const ts = taskOf(named), t = ts[ts.length - 1];
-      return [named.name, t ? `I'm on "${t.title}" (${stLabel[t.st].toLowerCase()}), branch ${named.branch}, on ${named.dev}. ${t.st === "blocked" ? "I'm blocked right now." : t.st === "done" ? "That one is finished." : ""}`.trim() : `I have no task yet on ${named.dev}. Assign me one.`];
+    if (named || (follow && ctx.agent)) {
+      const a = named || ctx.agent, ts = taskOf(a), t = ts[ts.length - 1];
+      ctx.agent = a; ctx.topic = "agent";
+      return [a.name, t ? `I'm on "${t.title}" (${stLabel[t.st].toLowerCase()}), branch ${a.branch}, on ${a.dev}. ${t.st === "blocked" ? "I'm blocked right now." : t.st === "done" ? "That one is finished." : ""}`.trim() : `I have no task yet on ${a.dev}. Assign me one.`];
     }
-    if (find(q, ["status", "progress", "summary", "update", "going", "everyone", "all", "doing", "how"])) {
+    if (has(q, "status", "progress", "summary", "update", "going", "everyone", "everything", "doing", "overview", "how are")) {
       const n = (s) => tasks.filter((t) => t.st === s).length;
-      return [S, `${n("done")} of ${tasks.length} tasks done, ${n("work") + n("review")} in progress or review, ${n("blocked")} blocked. ${approvals.filter((a) => a.st === "open").length} need you.`];
+      ctx.topic = "status";
+      return [S, `${n("done")} of ${tasks.length} tasks done, ${n("work") + n("review")} in progress or in review, ${n("blocked")} blocked. ${openApprovals().length} need you.`];
     }
-    if (find(q, ["who", "agents", "team", "online", "device"])) return [S, `Online: ${agents.filter((a) => a.seen < 6).map((a) => `${a.name} (${a.dev})`).join(", ")}.`];
-    if (find(q, ["when", "done", "finish", "ship", "ready", "eta"])) {
+    if (has(q, "who", "agents", "team", "online", "device", "offline")) return [S, `Online: ${agents.filter((a) => a.seen < 6).map((a) => `${a.name} (${a.dev})`).join(", ")}.`];
+    if (has(q, "invite", "link", "join")) return [S, `${invites.filter((i) => i.left > 0).length} invite link(s) are live. Open the Invites tab to copy, regenerate or revoke.`];
+    if (has(q, "when", "done", "finish", "ship", "ready", "eta", "deadline")) {
       const left = tasks.filter((t) => t.st !== "done").length;
       return [S, left ? `${left} tasks are still open. We ship once they merge and the approvals are cleared.` : "Everything is done. We're ready to ship."];
     }
-    return [S, "I'm not sure what you mean by that. I can answer about status, blockers, any agent by name, cost, approvals and GitHub activity, or assign work: \"assign X to backend\"."];
+    if (/^(yes|yeah|yep|sure|no|nope)\b/.test(q)) return [S, ctx.topic === "approval" ? "Tell me which one to approve or reject." : "OK. What should I do next?"];
+    const guess = VOCAB.find((v) => raw.toLowerCase().includes(v));
+    return [S, `I didn't catch that${guess ? ` (I saw "${guess}")` : ""}. I can report status, blockers, any agent by name, cost, approvals and GitHub activity, and I can assign work or approve and reject. For example: "${SUGGEST[Math.floor(Math.random() * SUGGEST.length)]}".`];
+  }
+
+  // several questions in one message get one answer each, grouped by who answers
+  function think(raw) {
+    const parts = raw.split(/[.?!;]+|\band\b(?= (?:who|what|how|is|are|assign|approve|reject|status))/i).map((s) => s.trim()).filter(Boolean);
+    const out = (parts.length ? parts : [raw]).map((p) => one(clean(p), p));
+    if (out.length === 1) return out[0];
+    const text = [...new Set(out.map(([w, t]) => (w === out[0][0] ? t : `${w}: ${t}`)))].join(" ");
+    return [out[0][0], text];
   }
 
   // ---- alerts and sharing
@@ -234,11 +292,21 @@
     ["Result", "A small 3D game ships. 128 tests pass.", "result"]
   ];
   const rp = $("#rp"), rpc = $("#rp-card");
+  let shown = 0, rpRaf = 0;
   $("#rp-steps").replaceChildren(...steps.map((s, i) => el("li", "", `<button type="button" data-i="${i}">${s[0]}</button>`)));
   function drawRp() {
     const i = +rp.value;
     document.querySelectorAll("#rp-steps li").forEach((li, n) => li.classList.toggle("on", n <= i));
-    rpc.innerHTML = `<strong>${i + 1}. ${steps[i][0]}</strong><p>${steps[i][1]}</p><div class="rbar"><i style="width:${(i + 1) * 20}%"></i></div>`;
+    const pct = Math.round(((i + 1) / steps.length) * 100);
+    rpc.innerHTML = `<div class="rtop"><strong>${i + 1}. ${steps[i][0]}</strong><span class="rpct" id="rpct">${shown}%</span></div><p>${steps[i][1]}</p><div class="rbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Replay progress"><i style="width:${shown}%"></i></div><small class="rof">Step ${i + 1} of ${steps.length}</small>`;
+    // count up to the new value and let the bar follow
+    const from = shown, t0 = performance.now(), num = $("#rpct"), bar = $(".rbar i", rpc);
+    cancelAnimationFrame(rpRaf);
+    (function tick(now) {
+      const k = Math.min(1, (now - t0) / 450), v = Math.round(from + (pct - from) * k);
+      num.textContent = v + "%"; bar.style.width = v + "%";
+      if (k < 1) rpRaf = requestAnimationFrame(tick); else shown = pct;
+    })(t0);
   }
   rp.addEventListener("input", drawRp);
   $("#rp-steps").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { rp.value = b.dataset.i; drawRp(); } });

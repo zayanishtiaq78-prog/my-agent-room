@@ -56,19 +56,8 @@
 .chat-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 /* result: the game */
-.gamewrap { position: absolute; z-index: 4; left: 16px; right: 16px; top: 16px; bottom: calc(52px + 72px + 24px); border-radius: 12px; overflow: hidden; background: #1b1d21; opacity: 0; pointer-events: none; }
-.gamewrap.on { pointer-events: auto; }
 #game { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
 #game:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
-.hud { position: absolute; left: 12px; right: 12px; top: 12px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; pointer-events: none; }
-.hud .items { display: flex; flex-wrap: wrap; gap: 6px; }
-.hud .items span { padding: 3px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.08); font-size: 11px; color: var(--dark-muted); }
-.hud .items span.got { color: #111; background: var(--c); }
-.hud .t { font: 500 20px var(--mono); }
-.hud .label { font-size: 11px; color: var(--dark-muted); text-align: right; }
-.gmsg { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 12px; background: rgba(27, 29, 33, 0.92); font-size: 13px; white-space: nowrap; }
-.gmsg .button { height: 32px; padding: 0 14px; font-size: 13px; }
-.gfallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--dark-muted); font-size: 14px; }
 
 /* chat drawer */
 .chat { position: absolute; z-index: 12; right: 12px; top: 12px; bottom: 12px; width: min(360px, calc(100% - 24px)); display: none; flex-direction: column; background: #14161a; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 14px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); }
@@ -115,9 +104,40 @@
   .term, .task-line { display: none; }
   .tile .pill { display: none; }
   .graph { height: 56px; }
-  .gamewrap { left: 12px; right: 12px; top: 12px; bottom: calc(48px + 56px + 20px); }
-  .callbar .time, .callbar .rec { display: none; }
-  .gmsg { white-space: normal; }
-}
+    .callbar .time, .callbar .rec { display: none; }
+  }
 
 [hidden] { display: none !important; }
+
+/* how to start: the last scene */
+.howto { position: absolute; z-index: 4; left: 16px; right: 16px; top: 16px; bottom: calc(52px + 72px + 24px); display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; padding: 16px; border-radius: 12px; background: #252a30; color: var(--dark-text); opacity: 0; pointer-events: none; }
+.hsteps { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; align-content: start; }
+.hsteps li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; color: #c0c6cf; border: 1px solid transparent; transition: background .25s, color .25s, border-color .25s; }
+.hsteps li b { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: rgba(255, 255, 255, .1); font-size: 12px; }
+.hsteps li.on { background: #191c20; color: #fff; border-color: #91a2ff; }
+.hsteps li.on b { background: #91a2ff; color: #111; }
+.hsteps li.done b { background: #7ddba3; color: #111; }
+.hscreen { position: relative; display: grid; align-content: start; padding: 16px; background: #191c20; border-radius: 10px; overflow: hidden; }
+.hpane { display: none; gap: 12px; align-content: start; }
+.hpane.on { display: grid; }
+.hfield small { display: block; margin-bottom: 4px; font-size: 12px; color: #c0c6cf; }
+.hin { display: block; min-height: 36px; padding: 8px 12px; border: 1px solid rgba(255, 255, 255, .22); border-radius: 8px; font-size: 14px; }
+.hin.mono { font: 400 13px var(--mono); }
+.hin i { font-style: normal; }
+.hin.typing { border-color: #91a2ff; box-shadow: 0 0 0 3px rgba(145, 162, 255, .2); }
+.hbtn { justify-self: start; padding: 8px 16px; border-radius: 8px; background: #354be8; color: #fff; font-size: 14px; font-weight: 600; transition: transform .12s, box-shadow .2s; }
+.hbtn.ghost { background: transparent; border: 1px solid rgba(255, 255, 255, .3); color: #c0c6cf; }
+.hbtn.press { transform: scale(.94); box-shadow: 0 0 0 4px rgba(145, 162, 255, .45); }
+.hterm { margin: 0; padding: 12px; min-height: 76px; border-radius: 8px; background: #0e1013; font: 400 12px/1.6 var(--mono); color: #c0c6cf; white-space: pre-wrap; }
+.hterm i { display: block; font-style: normal; min-height: 1.6em; }
+.hrows { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.hrows li { display: flex; justify-content: space-between; padding: 8px 12px; border-radius: 8px; background: #252a30; opacity: 0; transform: translateX(-8px); transition: opacity .3s, transform .3s; }
+.hrows li.on { opacity: 1; transform: none; }
+.hrows span { color: #7ddba3; font-size: 13px; }
+.hcard { display: grid; gap: 8px; padding: 14px; border-radius: 10px; background: #252a30; }
+.hcard small { color: #c0c6cf; }
+.hact { display: flex; gap: 8px; }
+.hdone { margin: 0; color: #7ddba3; font-weight: 600; opacity: 0; transition: opacity .3s; }
+.hdone.on { opacity: 1; }
+.hcap { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .12); font-size: 14px; color: #fff; }
+@media (max-width: 700px) { .howto { grid-template-columns: 1fr; left: 12px; right: 12px; top: 12px; bottom: calc(48px + 56px + 20px); overflow: auto; } .hsteps { grid-template-columns: repeat(4, 1fr); } .hsteps li span { display: none; } }

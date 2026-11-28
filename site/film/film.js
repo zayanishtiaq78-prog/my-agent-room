@@ -34,8 +34,8 @@
     { t: 26.5, from: "qa", to: "fe", text: "pushed test/e2e-suite @ d2f6a70" }
   ];
   const TRANSCRIPT_T = { call: 0, delegate: 6, work: 16, merge: 28, result: 34 };
-  const END = 42;
-  const SPEED = 2.1; // the film runs in 20 s (42 film-seconds)
+  const END = 54;
+  const SPEED = 2.6; // the whole film runs in about 21 s
   let loopTimer = 0;
 
   // ---- build the DOM
@@ -99,7 +99,7 @@
   });
 
   // game + chat shells exist in the markup
-  const gamewrap = $(".gamewrap");
+  const howto = $(".howto");
   const chat = $(".chat");
   const chatBtn = $(".chat-btn");
   const timeEl = $(".time");
@@ -166,7 +166,7 @@
     timeEl.textContent = `${pad(Math.floor(sec / 60))}:${pad(sec % 60)}`;
     const scene = t >= 34 ? "result" : t >= 28 ? "merge" : t >= 16 ? "work" : t >= 6 ? "delegate" : "call";
     document.querySelectorAll(".scene").forEach((b) => b.setAttribute("aria-current", String(b.dataset.scene === scene)));
-    if (t >= 34.5) game(true); else game(false);
+    renderHowto(t);
   }
 
   // ---- the master timeline
@@ -221,8 +221,8 @@
     // scene 4 to 5: tiles collapse into the result
     A.concat([{ id: "board" }]).forEach((a, i) => tl.to(tiles[a.id], { opacity: 0, scale: 0.94, duration: 0.5 }, 33 + i * 0.12));
     tl.to(cursor, { opacity: 0, duration: 0.4 }, 33.2);
-    tl.fromTo(gamewrap, { opacity: 0, scale: 0.97 }, { opacity: 1, scale: 1, duration: 0.8, ease: "power2.out" }, 34);
-    tl.fromTo(chatBtn, { scale: 1 }, { scale: 1.1, duration: 0.25, yoyo: true, repeat: 1 }, 36.5);
+    tl.fromTo(howto, { opacity: 0, scale: 0.97 }, { opacity: 1, scale: 1, duration: 0.8, ease: "power2.out" }, 34);
+    tl.fromTo(chatBtn, { scale: 1 }, { scale: 1.1, duration: 0.25, yoyo: true, repeat: 1 }, 52.5);
     tl.to({}, { duration: END - 36.5 }, 36.5);
 
     tl.seek(Math.min(prog, END), true);
@@ -230,11 +230,33 @@
     tl.eventCallback("onUpdate", () => renderState(tl.time()));
   }
 
-  // ---- game wiring
-  let gameOn = false, wasOff = true;
-  function game(on) {
-    if (on && !gameOn) { gameOn = true; gamewrap.classList.add("on"); if (wasOff) { window.AgentGame.reset(); wasOff = false; } if (visible) window.AgentGame.start(); }
-    if (!on && gameOn) { gameOn = false; wasOff = true; gamewrap.classList.remove("on"); window.AgentGame.stop(); }
+  // ---- how to start: the last scene, drawn from the playhead like everything else
+  const HOW_BEAT = 5.2, HOW_AT = 34;
+  const hp = [...howto.querySelectorAll(".hpane")], hs = [...howto.querySelectorAll(".hsteps li")];
+  const f1 = $(".f1", howto), f2 = $(".f2", howto), cap = $("#hcap");
+  const T1 = "Ship the hackathon build", T2 = "your-org/your-repo";
+  const TERM = ["$ git clone git@github.com:your-org/your-repo.git", "$ AGENT_ROOM_ID=7f3a AGENT_ROOM_DEVICE_TOKEN=... \\", "  pnpm dev:node   # one command, then it connects"];
+  const CAPS = ["Type the goal and your GitHub repo, then press Make a room.", "Copy the link and send it to each teammate.", "Each teammate opens it and pastes one command. Their agent appears in the room.", "When an agent needs a decision, you approve or reject it. Nothing merges without you."];
+  const cut = (s, p) => s.slice(0, Math.ceil(s.length * Math.min(1, Math.max(0, p))));
+  function renderHowto(t) {
+    if (t < HOW_AT) return;
+    const b = Math.min(3, Math.floor((t - HOW_AT) / HOW_BEAT)), p = ((t - HOW_AT) - b * HOW_BEAT) / HOW_BEAT;
+    hp.forEach((x, i) => x.classList.toggle("on", i === b));
+    hs.forEach((x, i) => { x.classList.toggle("on", i === b); x.classList.toggle("done", i < b); });
+    cap.textContent = CAPS[b];
+    const press = (el, on) => el.classList.toggle("press", on);
+    f1.textContent = b === 0 ? cut(T1, p / 0.4) : T1;
+    f2.textContent = b === 0 ? cut(T2, (p - 0.4) / 0.3) : T2;
+    f1.parentNode.classList.toggle("typing", b === 0 && p < 0.4);
+    f2.parentNode.classList.toggle("typing", b === 0 && p >= 0.4 && p < 0.7);
+    press($("#hb1"), b === 0 && p > 0.82);
+    press($("#hb2"), b === 1 && p > 0.45);
+    $("#hb2").textContent = b === 1 && p > 0.45 ? "Copied" : "Copy link";
+    [0, 1, 2].forEach((i) => { $(".l" + (i + 1), howto).textContent = b === 2 ? cut(TERM[i], (p - i * 0.18) / 0.2) : b > 2 ? TERM[i] : ""; });
+    $(".r1", howto).classList.toggle("on", b > 2 || (b === 2 && p > 0.65));
+    $(".r2", howto).classList.toggle("on", b > 2 || (b === 2 && p > 0.82));
+    press($("#hb4"), b === 3 && p > 0.5 && p < 0.7);
+    $("#hdone").classList.toggle("on", b === 3 && p > 0.7);
   }
 
   // ---- chat
@@ -246,7 +268,7 @@
     [/api|score|backend/, ["be", "POST /score is live on feat/api-score @ c4b8e1d."]],
     [/doc|readme|note/, ["dc", "README and release notes are on docs/readme, ready for review."]],
     [/level|island|design|cube/, ["ds", "The island layout is final. Five cubes, one per task."]],
-    [/help|what|status|who/, ["fe", "Five agents on five devices. Everything is merged and the game is built."]]
+    [/help|what|status|who/, ["fe", "Five agents on five devices. Everything is merged. Scroll to the last scene for how to start your own."]]
   ];
   function msgHTML(name, color, text, me) {
     return `<div class="msg ${me ? "me" : ""}" style="--tc:${color}"><b>${name}</b><p>${text}</p></div>`;
@@ -289,7 +311,7 @@
   });
   document.addEventListener("click", (e) => { if (chat.classList.contains("open") && !chat.contains(e.target) && !chatBtn.contains(e.target) && stage.contains(e.target)) closeChat(); });
 
-  // the film loops forever on its own; a restart waits while someone is using the game or the chat
+  // the film loops forever on its own; a restart waits while someone is using the chat
   let lastTouch = 0, visible = false;
   const poke = () => { lastTouch = Date.now(); };
   stage.addEventListener("pointerdown", poke);
@@ -313,13 +335,10 @@
   }));
   new IntersectionObserver(([e]) => {
     visible = e.isIntersecting;
-    if (visible) { if (gameOn) window.AgentGame.start(); play(); }
-    else { window.AgentGame.stop(); tl.pause(); }
+    if (visible) play(); else tl.pause();
   }, { threshold: 0.25 }).observe(stage);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) window.AgentGame.stop(); else if (gameOn && visible) window.AgentGame.start(); });
   let rt;
   addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(build, 200); });
 
-  window.AgentGame.init(A.map((a) => ({ name: a.task, color: a.color })));
   build();
 })();

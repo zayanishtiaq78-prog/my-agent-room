@@ -85,11 +85,17 @@
     }, 400);
   }
 
-  // stagger the cards inside each revealed section
+  // cards inside each section draw in one after another
   $$(".guide-steps li, .access-guide article, .access-guide aside").forEach((el, i) => {
     el.classList.add("stagger");
-    el.style.transitionDelay = `${(i % 4) * 90}ms`;
+    el.style.transitionDelay = `${(i % 4) * 140}ms`;
   });
+
+  // sections start their wipe just before they scroll into view
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+  }, { threshold: 0.01, rootMargin: "0px 0px 15% 0px" });
+  $$("[data-reveal]").forEach((el) => io.observe(el));
 
   // top scroll progress bar
   const bar = $(".progress i");
@@ -110,12 +116,6 @@
     });
     room.addEventListener("pointerleave", () => { room.style.transform = ""; });
   }
-
-  // reveal on enter
-  const io = new IntersectionObserver((entries) => {
-    for (const e of entries) if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
-  }, { threshold: 0.12 });
-  $$("[data-reveal]").forEach((el) => io.observe(el));
 
   // active row in the example room
   const rows = $$(".route .row");

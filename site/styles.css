@@ -218,8 +218,12 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 
 /* motion */
 @media all {
-  html.js [data-reveal] { opacity: 0; transform: translateY(16px); transition: opacity .5s ease-out, transform .5s cubic-bezier(.2, .7, .2, 1); }
-  html.js [data-reveal].in { opacity: 1; transform: none; }
+  /* sections are printed in with a soft top-to-bottom wipe: no fade, no slide */
+  html.js [data-reveal] { -webkit-mask-image: linear-gradient(180deg, #000 0, #000 33.3%, transparent 66.6%, transparent 100%); mask-image: linear-gradient(180deg, #000 0, #000 33.3%, transparent 66.6%, transparent 100%); -webkit-mask-size: 100% 300%; mask-size: 100% 300%; -webkit-mask-position: 0 100%; mask-position: 0 100%; transition: -webkit-mask-position 1s cubic-bezier(.65, 0, .35, 1), mask-position 1s cubic-bezier(.65, 0, .35, 1); }
+  html.js [data-reveal].in { -webkit-mask-position: 0 0; mask-position: 0 0; }
+  /* cards inside a section draw in left to right, one after another */
+  html.js .stagger { clip-path: inset(-40px 100% -40px -40px); transition: clip-path .8s cubic-bezier(.65, 0, .35, 1); }
+  html.js .in .stagger { clip-path: inset(-40px -40px -40px -40px); }
   html.js .hero-copy > :not(h1), html.js .room-head, html.js .room .row, html.js .room-foot { opacity: 0; transform: translateY(12px); animation: rise .6s cubic-bezier(.2, .7, .2, 1) forwards; }
   html.js .hero-copy > :nth-child(1) { animation-delay: .05s; }
   html.js .hero-copy > :nth-child(2) { animation-delay: .2s; }
@@ -278,8 +282,6 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 .guide-steps li > span { display: inline-block; transition: color .3s, transform .3s cubic-bezier(.2, .7, .2, 1); }
 .guide-steps li.on > span { transform: translateX(4px); }
 @media all {
-  html.js .stagger { opacity: 0; transform: translateY(14px); transition: opacity .5s ease-out, transform .5s cubic-bezier(.2, .7, .2, 1); }
-  html.js .in .stagger { opacity: 1; transform: none; }
 }
 @keyframes lineup { to { transform: none; } }
 
