@@ -35,7 +35,7 @@
   ];
   const TRANSCRIPT_T = { call: 0, delegate: 6, work: 16, merge: 28, result: 34 };
   const END = 54;
-  const SPEED = 2.6; // the whole film runs in about 21 s
+  const SPEED = 2.2; // the whole film runs in about 25 s
   let loopTimer = 0;
 
   // ---- build the DOM
@@ -193,7 +193,7 @@
       tl.fromTo(card, { opacity: 0, x: () => center(tiles.board).x - 20, y: () => center(tiles.board).y - 10, scale: 0.9 }, { opacity: 1, scale: 1, duration: 0.2 }, t0 + 0.5);
       tl.to(card, { x: () => center(tiles[a.id]).x - 20, y: () => center(tiles[a.id]).y - 10, duration: 0.8, ease: "power2.inOut" }, t0 + 0.7);
       tl.to(cursor, { x: () => center(tiles[a.id]).x, y: () => center(tiles[a.id]).y, duration: 0.8, ease: "power2.inOut" }, t0 + 0.7);
-      tl.to(card, { opacity: 0, scale: 0.8, duration: 0.2 }, a.drop);
+      tl.to(card, { opacity: 0, scale: 0.8, duration: 0.2 }, a.drop + 0.05); // each card rests a beat on its agent
     });
 
     // scene 3: parallel work, chips fly between tiles
@@ -205,7 +205,7 @@
     });
     // supervisor resolves the blocker
     tl.to(cursor, { x: () => center(tiles.qa).x + 40, y: () => center(tiles.qa).y + 30, duration: 0.9, ease: "power2.inOut" }, 24.6);
-    tl.to(cursor, { scale: 0.85, duration: 0.1, yoyo: true, repeat: 1 }, 25.8);
+    tl.to(cursor, { scale: 0.85, duration: 0.1, yoyo: true, repeat: 1, repeatDelay: 0.05 }, 25.8);
     tl.to(cursor, { x: () => center(tiles.board).x + 30, y: () => center(tiles.board).y + 20, duration: 1.0, ease: "power2.inOut" }, 26.4);
 
     // commit graph
