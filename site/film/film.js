@@ -15,7 +15,7 @@
     dc: '<svg viewBox="0 0 20 20"><path d="M5 3h7l3 3v11H5zM12 3v3h3M8 10h4M8 13h4"/></svg>'
   };
   const A = [
-    { id: "fe", name: "Frontend lead", device: "Maya's MacBook", color: "#8ea2ff", task: "Game scene and camera", branch: "feat/game-scene", hash: "7a1d9f8", file: "src/scene.ts", msg: "add island and camera", push: 18.5, merge: 28.5, drop: 8.0 },
+    { id: "fe", name: "Frontend lead", device: "Maya's MacBook", color: "#6fd3e3", task: "Game scene and camera", branch: "feat/game-scene", hash: "7a1d9f8", file: "src/scene.ts", msg: "add island and camera", push: 18.5, merge: 28.5, drop: 8.0 },
     { id: "be", name: "Backend lead", device: "Studio PC", color: "#7ddba3", task: "Score API and events", branch: "feat/api-score", hash: "c4b8e1d", file: "api/score.ts", msg: "score endpoint", push: 21.0, merge: 29.4, drop: 9.9 },
     { id: "qa", name: "Testing lead", device: "Linux box", color: "#f2bd55", task: "Collision and timer tests", branch: "test/e2e-suite", hash: "d2f6a70", file: "e2e/timer.spec.ts", msg: "timer and collisions", push: 26.4, merge: 31.2, drop: 11.8 },
     { id: "ds", name: "Level designer", device: "Ben's laptop", color: "#f08a6a", task: "Island layout and cubes", branch: "design/island-v2", hash: "91ae3c2", file: "levels/island.json", msg: "island layout v2", push: 22.5, merge: 30.3, drop: 13.7 },

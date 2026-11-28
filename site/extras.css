@@ -1,5 +1,5 @@
 /* theme, command palette, footer and the shared bits of the docs and templates pages */
-:root[data-theme="dark"] { color-scheme: dark; --bg: #121417; --surface: #1b1e23; --raised: #252a30; --line: rgba(255,255,255,.1); --line-strong: rgba(255,255,255,.2); --text: #f2f0eb; --text-2: #c0c6cf; --text-3: #9aa2ad; --accent: #7d8fff; --accent-hover: #93a2ff; --ok: #7ddba3; --warn: #f2bd55; --bad: #ff8a73; --dark: #0b0c0e; }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #121417; --surface: #1b1e23; --raised: #252a30; --line: rgba(255,255,255,.1); --line-strong: rgba(255,255,255,.2); --text: #f2f0eb; --text-2: #c0c6cf; --text-3: #9aa2ad; --accent: #5fcfe0; --accent-hover: #86dfec; --ok: #7ddba3; --warn: #f2bd55; --bad: #ff8a73; --dark: #0b0c0e; }
 :root[data-theme="dark"] .button.primary, :root[data-theme="dark"] .rtab.on, :root[data-theme="dark"] .tab.on, :root[data-theme="dark"] .ostabs button.on { color: #0b0c0e; }
 :root[data-theme="dark"] .msg.me { color: #0b0c0e; }
 :root[data-theme="dark"] .msg.me b { color: rgba(0,0,0,.6); }
@@ -113,8 +113,13 @@ h3 { font-weight: 600; letter-spacing: -0.015em; }
 .panel, .stat, .enter-card, .access-guide article, .start-steps li, .tcard { transition: transform .18s var(--ease-out), box-shadow .18s var(--ease-out); }
 .access-guide article:hover, .start-steps li:hover, .tcard:hover { transform: translateY(-2px); border-color: transparent; box-shadow: var(--ring), var(--lift-hover); }
 .button:active, .rtab:active, .tab:active { transform: scale(.98); }
-.enter-card:focus-within { box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px rgba(53, 75, 232, .14); }
+.enter-card:focus-within { box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px rgba(11, 114, 133, .14); }
 
 /* dark consoles: a faint inner highlight and a soft ring, so they read as raised glass */
 .room, .console, .howto, .rp-card { box-shadow: 0 1px 0 rgba(255, 255, 255, .06) inset, 0 0 0 1px rgba(255, 255, 255, .06), 0 24px 48px -24px rgba(25, 28, 32, .45); }
 .wcard, .hscreen { box-shadow: 0 0 0 1px rgba(255, 255, 255, .06); }
+
+/* the top bar sits a shade darker than the page so it separates from the content */
+:root { --bar: #e4e5e8; --bar-line: rgba(17, 20, 28, .12); }
+:root[data-theme="dark"] { --bar: #1b1e23; --bar-line: rgba(255, 255, 255, .08); }
+.topbar { background: var(--bar); box-shadow: 0 1px 0 var(--bar-line); }

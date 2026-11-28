@@ -19,8 +19,8 @@
 .task .dep { color: var(--warn); }
 .pill2 { padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--raised); color: var(--text-2); }
 .pill2.done { background: rgba(31, 122, 67, .14); color: var(--ok); }
-.pill2.work { background: rgba(53, 75, 232, .14); color: var(--accent); }
-.pill2.review { background: rgba(53, 75, 232, .08); color: var(--accent); }
+.pill2.work { background: rgba(11, 114, 133, .14); color: var(--accent); }
+.pill2.review { background: rgba(11, 114, 133, .08); color: var(--accent); }
 .pill2.blocked { background: rgba(168, 97, 15, .16); color: var(--warn); }
 .assign { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 12px; align-items: end; margin: 8px 0 16px; }
 .assign .button { height: 44px; }
@@ -73,7 +73,7 @@
 .rp-card strong { font-size: 20px; }
 .rp-card p { margin: 8px 0 16px; color: #c0c6cf; }
 .rbar { height: 6px; background: rgba(255, 255, 255, .12); border-radius: 3px; overflow: hidden; }
-.rbar i { display: block; height: 100%; background: #91a2ff; }
+.rbar i { display: block; height: 100%; background: #6fd3e3; }
 .inv { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--line); }
 .inv:first-child { border-top: 0; }
 .inv code { flex: 1 1 260px; }
@@ -89,5 +89,5 @@ body.ro .button.primary, body.ro .qact, body.ro .say, body.ro #inv-new { opacity
   .rp-steps { grid-template-columns: 1fr 1fr; }
 }
 .rtop { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.rpct { font: 600 28px var(--mono); letter-spacing: -.02em; color: #91a2ff; }
+.rpct { font: 600 28px var(--mono); letter-spacing: -.02em; color: #6fd3e3; }
 .rof { display: block; margin-top: 8px; color: #c0c6cf; font-size: 13px; }
