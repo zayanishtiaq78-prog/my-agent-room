@@ -75,3 +75,46 @@
 .start a:not(.button) { color: var(--accent); font-weight: 600; }
 :root[data-theme="dark"] .start-steps .sn { color: #0b0c0e; }
 @media (max-width: 900px) { .start-steps, .start-grid { grid-template-columns: 1fr; } }
+
+/* smooth scrolling: animate only transform and opacity, and drop reveal masks once they are done */
+html.js [data-reveal].done { -webkit-mask-image: none; mask-image: none; transition: none; }
+html.js .stagger.done { clip-path: none; transition: none; }
+@keyframes ringout { from { transform: scale(1); opacity: .5; } to { transform: scale(2.6); opacity: 0; } }
+#connection-dot, .presence.online, .pulse, .hb.on { animation: none; }
+#connection-dot, .presence, .pulse, .hb { position: relative; }
+#connection-dot.online::after, .presence.online::after, .pulse::after, .hb.on::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--ok); animation: ringout 1.8s ease-out infinite; pointer-events: none; }
+@keyframes sheen2 { 0%, 55% { transform: translateX(-160%) skewX(-18deg); } 100% { transform: translateX(380%) skewX(-18deg); } }
+.hero .button.primary::after { left: 0; transform: translateX(-160%) skewX(-18deg); animation: sheen2 4.5s ease-in-out infinite; }
+@keyframes travel2 { from { transform: translateX(0); } to { transform: translateX(calc(100cqw - 8px)); } }
+.guide-steps { container-type: inline-size; }
+.guide-steps::before { animation: travel2 5s linear infinite; will-change: transform; }
+
+/* type and surface rules, written from the Linear and Vercel design-system notes (reimplemented, not copied) */
+:root {
+  --ring: 0 0 0 1px rgba(17, 17, 17, .09);
+  --lift-1: 0 2px 2px rgba(17, 17, 17, .04);
+  --lift-2: 0 8px 8px -8px rgba(17, 17, 17, .08);
+  --lift-hover: 0 12px 24px -12px rgba(17, 17, 17, .18);
+  --ease-out: cubic-bezier(.2, .7, .2, 1);
+}
+:root[data-theme="dark"] { --ring: 0 0 0 1px rgba(255, 255, 255, .1); --lift-1: 0 2px 2px rgba(0, 0, 0, .3); --lift-2: 0 8px 8px -8px rgba(0, 0, 0, .5); --lift-hover: 0 12px 24px -12px rgba(0, 0, 0, .7); }
+
+/* tracking tightens as size grows and relaxes toward normal; weight stays in a narrow band */
+.hero h1 { font-weight: 700; letter-spacing: -0.045em; }
+h2 { font-weight: 650; letter-spacing: -0.03em; }
+.enter h2, .guide-heading h2, .start h2 { letter-spacing: -0.035em; }
+h3 { font-weight: 600; letter-spacing: -0.015em; }
+.panel h2, .hcard b { letter-spacing: -0.02em; }
+.lede, .plede { letter-spacing: -0.01em; }
+.eyebrow, .panel-kicker { letter-spacing: 0; }
+
+/* cards: a hairline ring plus two soft lifts instead of a heavy border, and a clear hover step */
+.panel, .stat, .enter-card, .access-guide article, .start-steps li, .tcard, .wcard.light { border-color: transparent; box-shadow: var(--ring), var(--lift-1), var(--lift-2); }
+.panel, .stat, .enter-card, .access-guide article, .start-steps li, .tcard { transition: transform .18s var(--ease-out), box-shadow .18s var(--ease-out); }
+.access-guide article:hover, .start-steps li:hover, .tcard:hover { transform: translateY(-2px); border-color: transparent; box-shadow: var(--ring), var(--lift-hover); }
+.button:active, .rtab:active, .tab:active { transform: scale(.98); }
+.enter-card:focus-within { box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px rgba(53, 75, 232, .14); }
+
+/* dark consoles: a faint inner highlight and a soft ring, so they read as raised glass */
+.room, .console, .howto, .rp-card { box-shadow: 0 1px 0 rgba(255, 255, 255, .06) inset, 0 0 0 1px rgba(255, 255, 255, .06), 0 24px 48px -24px rgba(25, 28, 32, .45); }
+.wcard, .hscreen { box-shadow: 0 0 0 1px rgba(255, 255, 255, .06); }

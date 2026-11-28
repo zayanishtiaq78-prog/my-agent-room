@@ -102,7 +102,12 @@
   function revealNear() {
     revealQueued = false;
     for (let i = pending.length - 1; i >= 0; i--) {
-      if (pending[i].getBoundingClientRect().top < innerHeight * 2.5) { pending[i].classList.add("in"); pending.splice(i, 1); }
+      if (pending[i].getBoundingClientRect().top < innerHeight * 2.5) {
+        const el = pending[i];
+        el.classList.add("in"); pending.splice(i, 1);
+        // once the wipe has finished, remove the mask and clip so scrolling does not repaint them
+        setTimeout(() => { el.classList.add("done"); el.querySelectorAll(".stagger").forEach((s) => s.classList.add("done")); }, 1100);
+      }
     }
   }
   const queueReveal = () => { if (!revealQueued) { revealQueued = true; requestAnimationFrame(revealNear); } };
