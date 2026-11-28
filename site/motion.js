@@ -79,11 +79,11 @@
       cur.classList.add("on");
       cur.after(caret);
       n++;
-      let wait = cur.textContent === " " ? 40 : 65 + Math.random() * 30;
+      let wait = cur.textContent === " " ? 20 : 28 + Math.random() * 22;
       // a word ends at a space, at the end of a line, or at the end of the slogan
       if (cur.textContent !== " " && (!nxt || nxt.textContent === " " || nxt.parentNode !== cur.parentNode)) {
         words++;
-        if (words % 2 === 0) wait = 650; // pause after every second word
+        if (words % 2 === 0) wait = 250; // pause after every second word
       }
       setTimeout(type, wait);
     }, 400);
@@ -92,14 +92,24 @@
   // cards inside each section draw in one after another
   $$(".guide-steps li, .access-guide article, .access-guide aside").forEach((el, i) => {
     el.classList.add("stagger");
-    el.style.transitionDelay = `${(i % 4) * 140}ms`;
+    el.style.transitionDelay = `${(i % 4) * 60}ms`;
   });
 
-  // sections start their wipe just before they scroll into view
-  const io = new IntersectionObserver((entries) => {
-    for (const e of entries) if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
-  }, { threshold: 0.01, rootMargin: "0px 0px 15% 0px" });
-  $$("[data-reveal]").forEach((el) => io.observe(el));
+  // sections wipe in well before you reach them, and anything you have already passed (or jumped over)
+  // is shown at once, so scrolling in either direction never shows an empty gap
+  const pending = $$("[data-reveal]");
+  let revealQueued = false;
+  function revealNear() {
+    revealQueued = false;
+    for (let i = pending.length - 1; i >= 0; i--) {
+      if (pending[i].getBoundingClientRect().top < innerHeight * 2.5) { pending[i].classList.add("in"); pending.splice(i, 1); }
+    }
+  }
+  const queueReveal = () => { if (!revealQueued) { revealQueued = true; requestAnimationFrame(revealNear); } };
+  addEventListener("scroll", queueReveal, { passive: true });
+  addEventListener("resize", queueReveal);
+  addEventListener("hashchange", queueReveal);
+  revealNear();
 
   // top scroll progress bar
   const bar = $(".progress i");

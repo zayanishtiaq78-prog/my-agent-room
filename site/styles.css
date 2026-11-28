@@ -219,10 +219,10 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 /* motion */
 @media all {
   /* sections are printed in with a soft top-to-bottom wipe: no fade, no slide */
-  html.js [data-reveal] { -webkit-mask-image: linear-gradient(180deg, #000 0, #000 33.3%, transparent 66.6%, transparent 100%); mask-image: linear-gradient(180deg, #000 0, #000 33.3%, transparent 66.6%, transparent 100%); -webkit-mask-size: 100% 300%; mask-size: 100% 300%; -webkit-mask-position: 0 100%; mask-position: 0 100%; transition: -webkit-mask-position 1s cubic-bezier(.65, 0, .35, 1), mask-position 1s cubic-bezier(.65, 0, .35, 1); }
+  html.js [data-reveal] { -webkit-mask-image: linear-gradient(180deg, #000 0, #000 33.3%, transparent 66.6%, transparent 100%); mask-image: linear-gradient(180deg, #000 0, #000 33.3%, transparent 66.6%, transparent 100%); -webkit-mask-size: 100% 300%; mask-size: 100% 300%; -webkit-mask-position: 0 100%; mask-position: 0 100%; transition: -webkit-mask-position .55s cubic-bezier(.65, 0, .35, 1), mask-position .55s cubic-bezier(.65, 0, .35, 1); }
   html.js [data-reveal].in { -webkit-mask-position: 0 0; mask-position: 0 0; }
   /* cards inside a section draw in left to right, one after another */
-  html.js .stagger { clip-path: inset(-40px 100% -40px -40px); transition: clip-path .8s cubic-bezier(.65, 0, .35, 1); }
+  html.js .stagger { clip-path: inset(-40px 100% -40px -40px); transition: clip-path .5s cubic-bezier(.65, 0, .35, 1); }
   html.js .in .stagger { clip-path: inset(-40px -40px -40px -40px); }
   html.js .hero-copy > :not(h1), html.js .room-head, html.js .room .row, html.js .room-foot { opacity: 0; transform: translateY(12px); animation: rise .6s cubic-bezier(.2, .7, .2, 1) forwards; }
   html.js .hero-copy > :nth-child(1) { animation-delay: .05s; }
@@ -329,7 +329,9 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 /* typed slogan: the real text lives in a visually hidden span */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 html.js .hero h1 .ch { opacity: 0; }
-html.js .hero h1 .ch.on { opacity: 1; }
+html.js .hero h1 .ch { display: inline-block; white-space: pre; }
+html.js .hero h1 .ch.on { opacity: 1; animation: letterpop .16s ease-out both; }
+@keyframes letterpop { 0% { transform: translateY(.05em); } 100% { transform: none; } }
 .tcaret { display: inline-block; width: .09em; height: .8em; margin-left: .04em; background: var(--accent); vertical-align: -.02em; animation: caret 1s steps(1) infinite; }
 
 /* assign a demo task */

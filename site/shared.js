@@ -47,34 +47,48 @@
     { t: "Start a mission", s: "Home", go: "/#enter" },
     { t: "Toggle light / dark theme", s: "Theme", run: toggleTheme }
   ];
-  let box, input, list, at = 0, shown = items;
+  let box, input, list, opener, at = 0, shown = items;
   function build() {
     box = document.createElement("div");
     box.className = "palette hidden";
-    box.innerHTML = '<div class="pal-card" role="dialog" aria-label="Command palette"><input class="pal-input" placeholder="Type a command" aria-label="Command"><ul class="pal-list"></ul></div>';
+    box.innerHTML = '<div class="pal-card" role="dialog" aria-modal="true" aria-label="Command palette"><input class="pal-input" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="Command" placeholder="Type a command" autocomplete="off"><ul class="pal-list" id="pal-list" role="listbox" aria-label="Commands"></ul></div>';
     document.body.append(box);
     input = box.querySelector("input"); list = box.querySelector("ul");
     box.addEventListener("click", (e) => { if (e.target === box) close(); });
+    // focus trap: the input is the only tab stop in the dialog, so Tab stays on it
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Tab") { e.preventDefault(); input.focus(); }
+      else if (e.key === "Escape") { e.preventDefault(); close(); }
+    });
     input.addEventListener("input", () => { const q = input.value.toLowerCase(); shown = items.filter((i) => (i.t + i.s).toLowerCase().includes(q)); at = 0; draw(); });
     input.addEventListener("keydown", (e) => {
       if (e.key === "ArrowDown") { at = Math.min(shown.length - 1, at + 1); draw(); e.preventDefault(); }
       else if (e.key === "ArrowUp") { at = Math.max(0, at - 1); draw(); e.preventDefault(); }
       else if (e.key === "Enter") { choose(shown[at]); }
-      else if (e.key === "Escape") close();
     });
   }
   function draw() {
     list.replaceChildren(...shown.map((i, n) => {
       const li = document.createElement("li");
       li.className = n === at ? "on" : "";
+      li.id = "pal-opt-" + n;
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", n === at ? "true" : "false");
       li.innerHTML = `<span>${i.t}</span><small>${i.s}</small>`;
       li.addEventListener("click", () => choose(i));
       return li;
     }));
+    if (shown.length) input.setAttribute("aria-activedescendant", "pal-opt-" + at); else input.removeAttribute("aria-activedescendant");
+    const on = list.children[at]; if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest" });
   }
   function choose(i) { if (!i) return; close(); if (i.run) i.run(); else location.href = i.go; }
-  function open() { if (!box) build(); input.value = ""; shown = items; at = 0; draw(); box.classList.remove("hidden"); input.focus(); }
-  function close() { box && box.classList.add("hidden"); }
+  function open() { opener = document.activeElement; if (!box) build(); input.value = ""; shown = items; at = 0; draw(); box.classList.remove("hidden"); input.focus(); }
+  function close() {
+    if (!box || box.classList.contains("hidden")) return;
+    box.classList.add("hidden");
+    if (opener && opener.focus && document.contains(opener)) opener.focus(); // put focus back where it was
+    opener = null;
+  }
   addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); box && !box.classList.contains("hidden") ? close() : open(); }
   });
