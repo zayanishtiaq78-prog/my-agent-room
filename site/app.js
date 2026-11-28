@@ -380,14 +380,22 @@ async function api(path, options = {}) {
   const response = await fetch(path, {
     method: options.method ?? "GET", headers,
     ...(options.body ? { body: JSON.stringify(options.body) } : {}),
-  });
-  const payload = await response.json().catch(() => ({}));
+  }).catch(() => null);
+  const payload = response ? await response.json().catch(() => ({})) : {};
+  // a static host has no /api: say so plainly instead of "Request failed (404)"
+  if (!response || (!response.ok && !payload.message)) throw new Error(NO_SERVER);
   if (!response.ok) throw new Error(payload.message || `Request failed (${response.status})`);
   return payload;
 }
 
-async function action(operation) {
-  try { await operation(); } catch (error) { toast(error.message || "Operation failed", true); }
+const NO_SERVER = "No room server is connected to this site yet. Try the sandbox room to see how a mission runs.";
+
+async function action(operation, quiet = false) {
+  try { await operation(); } catch (error) {
+    // a saved room from an earlier visit cannot load without a server: forget it quietly
+    if (error.message === NO_SERVER && quiet) { localStorage.removeItem(storageKey); state.auth = null; return; }
+    toast(error.message || "Operation failed", true);
+  }
 }
 
 function saveAuth(auth) {
@@ -419,10 +427,10 @@ function toast(message, error = false) {
   target.textContent = message;
   target.className = error ? "show error" : "show";
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => { target.className = ""; }, 3_500);
+  toast.timer = setTimeout(() => { target.className = ""; }, error ? 6_000 : 3_500);
 }
 
-if (state.auth) action(openDashboard);
+if (state.auth) action(openDashboard, true);
 else {
   const invite = new URLSearchParams(location.search);
   const roomId = invite.get("room");

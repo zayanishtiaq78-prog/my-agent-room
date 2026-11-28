@@ -29,7 +29,7 @@
     b.addEventListener("click", toggleTheme);
     const k = document.createElement("button");
     k.type = "button"; k.className = "kbd-btn"; k.setAttribute("aria-label", "Open command palette");
-    k.innerHTML = "<kbd>Ctrl</kbd><kbd>K</kbd>";
+    k.innerHTML = '<svg class="kbd-ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><kbd>Ctrl</kbd><kbd>K</kbd>';
     k.addEventListener("click", () => open());
     nav.append(k, b);
   }

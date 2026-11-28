@@ -130,3 +130,7 @@ h3 { font-weight: 600; letter-spacing: -0.015em; }
 .start-steps li, .access-guide article, .tcard, .stat, .panel, .enter-card { box-shadow: 0 0 0 1px var(--bar-line); }
 .access-guide article:hover, .start-steps li:hover, .tcard:hover { box-shadow: 0 0 0 1px var(--bar-line), var(--lift-hover); }
 .enter-card input, .enter-card textarea, .panel input, .panel select, .panel textarea { background-color: #fff; }
+.kbd-btn { align-items: center; gap: 6px; }
+.kbd-btn kbd { margin-left: -3px; }
+.kbd-btn kbd + kbd { margin-left: 0; }
+.kbd-ico { flex: none; color: var(--text-2); }
