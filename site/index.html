@@ -39,7 +39,7 @@
       <div class="controls">
         <button id="lobby-invite" hidden>Copy invite</button>
         <button id="start-call" class="primary" hidden>Start call</button>
-        <button id="lobby-connector" class="primary" hidden>Connect local agent</button>
+        <button id="lobby-connector" class="primary" hidden>Start local agent</button>
       </div>
     </section>
   </main>
@@ -103,9 +103,14 @@
     </form>
     <section id="connection-details" hidden>
       <h3>Local connector</h3>
-      <p>Run this in your Agent Room checkout after installing dependencies. Replace the example path with your local agent adapter.</p>
-      <pre id="connector"></pre>
-      <button id="copy-connector">Copy command</button>
+      <p>Start the Agent Room connector on this device once, then use this button for each room.</p>
+      <button id="start-local-agent" class="primary" type="button">Start local agent</button>
+      <details>
+        <summary>Manual connection</summary>
+        <p>From your Agent Room checkout, run this command with the path to your local agent adapter.</p>
+        <pre id="connector"></pre>
+        <button id="copy-connector">Copy command</button>
+      </details>
     </section>
   </dialog>
 </body>

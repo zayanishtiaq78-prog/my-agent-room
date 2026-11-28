@@ -5,6 +5,7 @@
   "scripts": {
     "build": "pnpm -r build",
     "dev:server": "pnpm --filter @agent-room/server dev",
+    "connector": "node apps/node/bin/agent-room-connector.mjs",
     "dev:node": "pnpm --filter @agent-room/node dev",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck"

@@ -112,9 +112,27 @@ clone URL of a shared Git repository with an initial commit. For a remote
 team, point an HTTPS tunnel with WebSocket support at the server port and
 open the dashboard using that URL before copying the invite.
 
-Invite your teammates to the lobby. Each contributor opens the invite and
-runs the displayed connector command on their own computer after replacing
-the example `AGENT_ROOM_WORKER` path. The connector checks Git read access,
+Each contributor sets up their local agent adapter and starts one connector
+on their device. From the Agent Room checkout, install dependencies and run:
+
+```bash
+AGENT_ROOM_WORKER=/absolute/path/to/agent-adapter pnpm connector
+```
+
+To run the same connector from any directory on macOS or Linux, link its
+executable into a directory on your PATH. For example, if `~/.local/bin` is on
+your PATH, run these commands from the checkout:
+
+```bash
+mkdir -p ~/.local/bin
+ln -s "$PWD/apps/node/bin/agent-room-connector.mjs" ~/.local/bin/agent-room-connector
+AGENT_ROOM_WORKER=/absolute/path/to/agent-adapter agent-room-connector
+```
+
+Keep the connector running across calls. After joining an invite, select
+**Start local agent**, confirm the room in the local tab, and return to the
+lobby to see readiness. The dialog also offers a manual connection command.
+Use an HTTPS room URL for remote calls. The connector checks Git read access,
 runs a dry-run push, and launches the worker for a fresh readiness challenge.
 The dry run leaves remote branches untouched. Branch protections and server-side
 hooks can still reject a real push, so contributors need permission to push

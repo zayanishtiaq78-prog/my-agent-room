@@ -299,6 +299,17 @@ $("#copy-owner").addEventListener("click", () => act(async () => {
   notify("Owner credentials copied.");
 }));
 
+function startLocalAgent() {
+  if (!auth?.deviceId) return;
+  const local = new URL("http://127.0.0.1:47837/");
+  local.hash = new URLSearchParams({
+    server: location.origin, roomId: auth.roomId, deviceId: auth.deviceId, token: auth.token,
+  });
+  window.open(local.href, "_blank", "noopener,noreferrer");
+}
+
+$("#start-local-agent").addEventListener("click", startLocalAgent);
+
 $("#copy-connector").addEventListener("click", () => act(async () => {
   await navigator.clipboard.writeText($("#connector").textContent);
   notify("Connector command copied.");
@@ -324,7 +335,7 @@ function openCreate() {
 
 $("#open-room").addEventListener("click", () => snapshot && auth?.deviceId ? showConnector() : openCreate());
 $("#create-from-landing").addEventListener("click", openCreate);
-$("#lobby-connector").addEventListener("click", showConnector);
+$("#lobby-connector").addEventListener("click", startLocalAgent);
 $("#join-from-landing").addEventListener("click", () => {
   $("#dialog-title").textContent = "Join with an invite";
   $("#create-room").hidden = $("#reconnect").hidden = $("#join-room").hidden = $("#connection-details").hidden = true;
