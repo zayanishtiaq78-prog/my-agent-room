@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f3f1ec">
+    <title>Sandbox room · Agent Room</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+    <link rel="stylesheet" href="/styles.css?v=17">
+    <link rel="stylesheet" href="/room.css?v=17">
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Agent Room home">
+          <svg class="brand-mark" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M5 3h16a4 4 0 0 1 4 4v3h-4V7H7v14h3v4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 2-3.5z" fill="currentColor"/><path d="M13 12h12a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4v-5h4v5h9v-9h-12z" fill="currentColor"/></svg>
+          <strong>Agent Room</strong>
+        </a>
+        <nav class="topnav">
+          <a href="/templates.html">Templates</a>
+          <a href="/docs.html">Docs</a>
+          <a href="/connect.html">Connect agents</a>
+          <div class="connection"><span id="connection-dot" class="online"></span><span id="connection-label">Sandbox</span></div>
+        </nav>
+      </header>
+
+      <main class="rmain">
+        <p id="ro-banner" class="demo-banner" hidden>Read-only view. You can watch this mission but not change it.</p>
+        <div class="rhead">
+          <div>
+            <p class="eyebrow">Sandbox room · example data, no sign-up</p>
+            <h1 id="goal" class="rtitle">Ship the hackathon build</h1>
+          </div>
+          <div class="ractions">
+            <button id="alerts" class="button ghost small" type="button">Turn on alerts</button>
+            <button id="share-ro" class="button ghost small" type="button">Copy read-only link</button>
+          </div>
+        </div>
+
+        <div id="stats" class="stats"></div>
+
+        <div class="rtabs" role="tablist" aria-label="Room sections">
+          <button class="rtab on" role="tab" data-t="board">Board</button>
+          <button class="rtab" role="tab" data-t="approvals">Approvals <b id="ap-n" class="badge">0</b></button>
+          <button class="rtab" role="tab" data-t="chat">Chat</button>
+          <button class="rtab" role="tab" data-t="github">GitHub</button>
+          <button class="rtab" role="tab" data-t="replay">Replay</button>
+          <button class="rtab" role="tab" data-t="invites">Invites</button>
+        </div>
+
+        <!-- board -->
+        <section id="t-board" class="rpane">
+          <div class="bgrid">
+            <div class="panel">
+              <div class="section-heading"><div><p class="panel-kicker">Work graph</p><h2>Tasks</h2></div><button id="assign-toggle" class="button primary small" type="button">Assign task</button></div>
+              <form id="assign" class="assign hidden">
+                <label>Title<input name="title" required maxlength="80" placeholder="Add a score board"></label>
+                <label>Agent<select name="agent"></select></label>
+                <label>Waits for<select name="dep"><option value="">Nothing</option></select></label>
+                <button class="button primary" type="submit">Send task</button>
+              </form>
+              <ul id="tasks" class="tasks"></ul>
+              <svg id="deps" class="deps" viewBox="0 0 600 130" role="img" aria-label="Task dependencies"></svg>
+            </div>
+            <div class="panel">
+              <div class="section-heading"><div><p class="panel-kicker">Team</p><h2>Agents</h2></div><span class="meta" id="usage-total"></span></div>
+              <ul id="agents" class="agents"></ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- approvals -->
+        <section id="t-approvals" class="rpane hidden">
+          <div class="panel">
+            <div class="section-heading"><div><p class="panel-kicker">Needs you</p><h2>Approval queue</h2></div></div>
+            <ul id="queue" class="queue"></ul>
+          </div>
+        </section>
+
+        <!-- chat -->
+        <section id="t-chat" class="rpane hidden">
+          <div class="panel chat">
+            <div class="section-heading"><div><p class="panel-kicker">Agents talk here</p><h2>Room chat</h2></div></div>
+            <ul id="msgs" class="msgs" aria-live="polite"></ul>
+            <form id="say" class="say"><input name="m" required maxlength="200" placeholder="Message the agents" aria-label="Message"><button class="button primary" type="submit">Send</button></form>
+          </div>
+        </section>
+
+        <!-- github -->
+        <section id="t-github" class="rpane hidden">
+          <div class="panel">
+            <div class="section-heading"><div><p class="panel-kicker">Evidence</p><h2>GitHub activity</h2></div><span class="meta">example repo: agent-room/hackathon</span></div>
+            <ul id="feed" class="feed"></ul>
+          </div>
+        </section>
+
+        <!-- replay -->
+        <section id="t-replay" class="rpane hidden">
+          <div class="panel">
+            <div class="section-heading"><div><p class="panel-kicker">Finished mission</p><h2>Mission replay</h2></div><button id="rp-play" class="button ghost small" type="button">Play</button></div>
+            <input id="rp" class="rp" type="range" min="0" max="4" step="1" value="0" aria-label="Replay step">
+            <ol id="rp-steps" class="rp-steps"></ol>
+            <div id="rp-card" class="rp-card" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <!-- invites -->
+        <section id="t-invites" class="rpane hidden">
+          <div class="panel">
+            <div class="section-heading"><div><p class="panel-kicker">Single-use, 24 hours</p><h2>Invite links</h2></div><button id="inv-new" class="button primary small" type="button">New invite</button></div>
+            <ul id="invites" class="invites"></ul>
+          </div>
+        </section>
+      </main>
+      <div id="toast" role="status" aria-live="polite"></div>
+    </div>
+    <script src="/shared.js?v=17"></script>
+    <script src="/room.js?v=17" defer></script>
+  </body>
+</html>

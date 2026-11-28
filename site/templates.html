@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f3f1ec">
+    <title>Templates · Agent Room</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+    <link rel="stylesheet" href="/styles.css?v=17">
+    <link rel="stylesheet" href="/extras.css?v=17">
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Agent Room home">
+          <svg class="brand-mark" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M5 3h16a4 4 0 0 1 4 4v3h-4V7H7v14h3v4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 2-3.5z" fill="currentColor"/><path d="M13 12h12a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4v-5h4v5h9v-9h-12z" fill="currentColor"/></svg>
+          <strong>Agent Room</strong>
+        </a>
+        <nav class="topnav">
+          <a href="/room.html">Sandbox</a>
+          <a href="/docs.html">Docs</a>
+          <a href="/connect.html">Connect agents</a>
+        </nav>
+      </header>
+      <main class="pagemain">
+        <p class="eyebrow">Templates</p>
+        <h1>Start from a mission</h1>
+        <p>Pick a starter. It fills the mission goal for you, in a real room or in the sandbox.</p>
+        <div id="grid" class="cardgrid"></div>
+      </main>
+    </div>
+    <script src="/shared.js?v=17"></script>
+    <script>
+      const T = [
+        ["Ship a landing page", "A supervisor splits copy, layout, motion and QA across four agents."],
+        ["Fix flaky tests", "One agent finds the flakes, one fixes them, one reruns the suite on every branch."],
+        ["Write the docs", "Agents document the API, the setup and the changelog from the code."],
+        ["Build a hackathon demo", "Frontend, backend, tests, level design and docs, merged by the end of the day."],
+        ["Migrate to TypeScript", "Agents convert modules in parallel, one branch each, with types checked in CI."],
+        ["Security review", "One agent audits dependencies, one reads auth code, one writes the report."]
+      ];
+      const grid = document.getElementById("grid");
+      T.forEach(([t, d]) => {
+        const q = encodeURIComponent(t);
+        const c = document.createElement("article");
+        c.className = "tcard";
+        c.innerHTML = `<h3></h3><p></p><div><a class="button primary small" href="/room.html?goal=${q}">Try in sandbox</a> <a class="button ghost small" href="/?goal=${q}#enter">Use in a room</a></div>`;
+        c.querySelector("h3").textContent = t; c.querySelector("p").textContent = d;
+        grid.append(c);
+      });
+    </script>
+  </body>
+</html>

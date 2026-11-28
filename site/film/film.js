@@ -283,7 +283,7 @@
     input.value = "";
     extra.push({ name: "You", color: "#f2f0eb", text: text.replace(/</g, "&lt;"), me: true });
     const hit = REPLY.find(([re]) => re.test(text.toLowerCase()));
-    const [id, reply] = hit ? hit[1] : ["fe", "Noted. I'll pass that to the supervisor."];
+    const [id, reply] = hit ? hit[1] : (/\b(who|what|status|doing|progress|summary)\b/.test(text.toLowerCase()) ? ["fe", "Frontend is merged, backend is ready to merge, testing is blocked on the score contract, design and docs are working."] : ["fe", "I can only answer about this example mission: status, who is blocked, pushes and merges. Open the sandbox room to ask for more."]);
     extra.push({ name: byId[id].name, color: byId[id].color, text: reply });
     renderChat();
   });

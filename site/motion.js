@@ -32,6 +32,9 @@
     })
   );
   if (new URLSearchParams(location.search).get("room")) showTab("join-device-form");
+  // a template link pre-fills the mission goal
+  const tplGoal = new URLSearchParams(location.search).get("goal");
+  if (tplGoal) { const g = $('#create-room-form [name="goal"]'); if (g) g.value = tplGoal; }
 
   // assign a demo task: flash the destination card, then leave the new state in place
   const assign = $("#try-assign");

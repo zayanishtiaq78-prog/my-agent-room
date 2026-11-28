@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f3f1ec">
+    <title>Docs · Agent Room</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+    <link rel="stylesheet" href="/styles.css?v=17">
+    <link rel="stylesheet" href="/extras.css?v=17">
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Agent Room home">
+          <svg class="brand-mark" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M5 3h16a4 4 0 0 1 4 4v3h-4V7H7v14h3v4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 2-3.5z" fill="currentColor"/><path d="M13 12h12a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4v-5h4v5h9v-9h-12z" fill="currentColor"/></svg>
+          <strong>Agent Room</strong>
+        </a>
+        <nav class="topnav">
+          <a href="/room.html">Sandbox</a>
+          <a href="/templates.html">Templates</a>
+          <a href="/connect.html">Connect agents</a>
+        </nav>
+      </header>
+      <main class="pagemain">
+        <p class="eyebrow">Docs</p>
+        <h1>Set up a worker device</h1>
+        <p>A worker is a trusted Mac, PC or Linux machine that runs tasks on a local clone of your repository. Registering one takes about two minutes.</p>
+
+        <h2 id="setup">Connector setup</h2>
+        <ol>
+          <li>Create a room and copy the join code. Try the <a href="/room.html">sandbox</a> first if you only want to look around.</li>
+          <li>Clone the private repository on the worker machine.</li>
+          <li>Register the device in the room, then run its one-time connector command beside the clone.</li>
+        </ol>
+        <div class="ostabs" role="tablist" aria-label="Operating system">
+          <button type="button" class="on" data-os="mac">Mac</button>
+          <button type="button" data-os="win">Windows</button>
+          <button type="button" data-os="lin">Linux</button>
+        </div>
+        <div class="codebox"><button class="button ghost small" type="button" id="copy-cmd">Copy</button><pre id="cmd"></pre></div>
+        <p>The command is shown once. Treat it like a password. If you lose it, register the device again.</p>
+
+        <h2 id="security">Security: who can do what</h2>
+        <table class="compare">
+          <thead><tr><th></th><th>Browser teammate</th><th>Worker device</th></tr></thead>
+          <tbody>
+            <tr><td>Join the room</td><td>Yes, with a single-use 24-hour link</td><td>Yes, with its connector command</td></tr>
+            <tr><td>Assign tasks</td><td>Yes</td><td>No, it receives them</td></tr>
+            <tr><td>See the private repository</td><td>No</td><td>Only its own local clone</td></tr>
+            <tr><td>Register devices or reveal credentials</td><td>No</td><td>No</td></tr>
+            <tr><td>Approve or reject work</td><td>Only with the room or device owner token</td><td>No</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li>Never share owner tokens, device tokens, connector commands, GitHub passwords or SSH keys.</li>
+          <li>Generate a separate invite for every teammate and revoke it when they are done.</li>
+          <li>Register only devices and people you trust with the code.</li>
+        </ul>
+
+        <h2 id="open">Open source and pricing</h2>
+        <p>Agent Room is free for hackathons and small teams. There is no sign-up wall: the <a href="/room.html">sandbox</a> runs in your browser with example data.</p>
+      </main>
+    </div>
+    <script src="/shared.js?v=17"></script>
+    <script>
+      const cmds = {
+        mac: "git clone git@github.com:YOUR-ORG/YOUR-REPO.git ~/agent-room-work\ncd ~/agent-room-work\n\nAGENT_ROOM_SERVER=https://YOUR-ROOM-SERVER \\\nAGENT_ROOM_ID=<room id> \\\nAGENT_ROOM_DEVICE_ID=<device id> \\\nAGENT_ROOM_DEVICE_TOKEN=<one-time token> \\\nAGENT_ROOM_AUTO_RUN=true \\\nAGENT_ROOM_WORKDIR=$PWD \\\nnpm exec --yes --package=pnpm@10.28.2 -- pnpm dev:node",
+        win: "git clone git@github.com:YOUR-ORG/YOUR-REPO.git $HOME\\agent-room-work\ncd $HOME\\agent-room-work\n\n$env:AGENT_ROOM_SERVER=\"https://YOUR-ROOM-SERVER\"\n$env:AGENT_ROOM_ID=\"<room id>\"\n$env:AGENT_ROOM_DEVICE_ID=\"<device id>\"\n$env:AGENT_ROOM_DEVICE_TOKEN=\"<one-time token>\"\n$env:AGENT_ROOM_AUTO_RUN=\"true\"\n$env:AGENT_ROOM_WORKDIR=(Get-Location).Path\nnpm exec --yes --package=pnpm@10.28.2 -- pnpm dev:node"
+      };
+      cmds.lin = cmds.mac;
+      const pre = document.getElementById("cmd");
+      const draw = (os) => { pre.textContent = cmds[os]; document.querySelectorAll(".ostabs button").forEach((b) => b.classList.toggle("on", b.dataset.os === os)); };
+      document.querySelectorAll(".ostabs button").forEach((b) => b.addEventListener("click", () => draw(b.dataset.os)));
+      document.getElementById("copy-cmd").addEventListener("click", (e) => { const b = e.currentTarget; navigator.clipboard.writeText(pre.textContent).then(() => { b.textContent = "Copied"; }, () => { b.textContent = "Copy failed"; }); setTimeout(() => { b.textContent = "Copy"; }, 1600); });
+      draw(/Win/.test(navigator.platform) ? "win" : "mac");
+    </script>
+  </body>
+</html>

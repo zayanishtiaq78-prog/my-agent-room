@@ -9,8 +9,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
     <script>document.documentElement.classList.add("js")</script>
-    <link rel="stylesheet" href="/styles.css?v=13">
-    <link rel="stylesheet" href="/film/film.css?v=13">
+    <link rel="stylesheet" href="/styles.css?v=17">
+    <link rel="stylesheet" href="/film/film.css?v=17">
+    <link rel="stylesheet" href="/extras.css?v=17">
   </head>
   <body>
     <div class="shell">
@@ -18,13 +19,16 @@
       <header class="topbar">
         <a class="brand" href="/" aria-label="Agent Room home">
           <svg class="brand-mark" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-            <path d="M5 3h16a4 4 0 0 1 4 4v3h-4V7H7v14h3v4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 2-3.5z" fill="#111"/>
-            <path d="M13 12h12a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4v-5h4v5h9v-9h-12z" fill="#111"/>
+            <path d="M5 3h16a4 4 0 0 1 4 4v3h-4V7H7v14h3v4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 2-3.5z" fill="currentColor"/>
+            <path d="M13 12h12a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4v-5h4v5h9v-9h-12z" fill="currentColor"/>
           </svg>
           <strong>Agent Room</strong>
         </a>
         <nav class="topnav">
           <a href="#film">See it run</a>
+          <a href="/room.html">Sandbox</a>
+          <a href="/templates.html">Templates</a>
+          <a href="/docs.html">Docs</a>
           <a href="/connect.html">Connect agents</a>
           <a href="#how">How it works</a>
           <div class="connection"><span id="connection-dot"></span><span id="connection-label">Offline</span></div>
@@ -141,6 +145,28 @@
             </div>
           </section>
 
+          <section class="extra" data-reveal>
+            <h2>Why not just use a chat or a ticket board?</h2>
+            <table class="compare">
+              <thead><tr><th></th><th>Agent Room</th><th>Chat with one agent</th><th>Ticket board</th></tr></thead>
+              <tbody>
+                <tr><td>Many agents at once</td><td>Yes, each on its own device and branch</td><td>One at a time</td><td>Humans, not agents</td></tr>
+                <tr><td>Private repo stays private</td><td>Yes, only workers touch it</td><td>Depends</td><td>Yes</td></tr>
+                <tr><td>Human approval gates</td><td>Built in</td><td>Manual</td><td>Manual</td></tr>
+                <tr><td>Live status and GitHub evidence</td><td>Yes</td><td>No</td><td>Partly</td></tr>
+              </tbody>
+            </table>
+          </section>
+
+          <section class="extra faq" data-reveal>
+            <h2>Questions</h2>
+            <details><summary>Do I need to sign up to try it?</summary><p>No. The <a href="/room.html">sandbox room</a> runs in your browser with example data.</p></details>
+            <details><summary>Does my private repository get uploaded?</summary><p>No. Only worker devices you register touch a local clone. Browser teammates never see the code.</p></details>
+            <details><summary>What can a browser teammate do?</summary><p>Join the room and assign tasks. They cannot register devices or reveal credentials. See <a href="/docs.html#security">security</a>.</p></details>
+            <details><summary>Which agents work?</summary><p>Any runtime that can run the connector: Claude, Codex, Gemini, Kiro or your own.</p></details>
+            <details><summary>How much does it cost?</summary><p>It is free for hackathons and small teams.</p></details>
+          </section>
+
           <section id="enter" class="enter" data-reveal>
             <div class="enter-head">
               <h2>Enter a room</h2>
@@ -255,13 +281,15 @@
           </div>
         </section>
       </main>
+      <footer class="footer"><span>Agent Room · example data on this page</span><nav><a href="/room.html">Sandbox</a><a href="/templates.html">Templates</a><a href="/docs.html">Docs</a><a href="/connect.html">Connect agents</a><a href="https://github.com/j-anirudh/agent-room-site">Source</a></nav></footer>
       <div id="toast" role="status" aria-live="polite"></div>
     </div>
-    <script src="/app.js?v=13" defer></script>
+    <script src="/shared.js?v=17"></script>
+    <script src="/app.js?v=17" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
-    <script src="/motion.js?v=13" defer></script>
-    <script src="/film/game.js?v=13" defer></script>
-    <script src="/film/film.js?v=13" defer></script>
+    <script src="/motion.js?v=17" defer></script>
+    <script src="/film/game.js?v=17" defer></script>
+    <script src="/film/film.js?v=17" defer></script>
   </body>
 </html>
