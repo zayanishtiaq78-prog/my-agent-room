@@ -56,7 +56,11 @@
   const h1 = $(".hero h1");
   if (h1) {
     const lines = $$(".ln > span", h1);
-    h1.setAttribute("aria-label", lines.map((l) => l.textContent).join(" "));
+    // the real slogan stays in a visually hidden span; only the aria-hidden copy is typed
+    const real = document.createElement("span");
+    real.className = "sr-only";
+    real.textContent = lines.map((l) => l.textContent).join(" ");
+    h1.prepend(real);
     const chars = [];
     lines.forEach((l) => {
       const text = l.textContent;
