@@ -90,6 +90,28 @@ The first real test is using Agent Room to build our actual hackathon project. S
 
 See [PRODUCT.md](docs/PRODUCT.md), [ROADMAP.md](docs/ROADMAP.md), and [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Quick start
+
+```bash
+corepack enable          # or: npm i -g pnpm@10.28.2
+pnpm install
+pnpm dev:server          # the room server
+pnpm dev:node            # an outbound device connector (needs a room and device token)
+pnpm typecheck && pnpm test
+```
+
+See the [two-device demo](docs/PHASE1_DEMO.md) for a full run, and [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+
+## Repository layout
+
+```text
+apps/server       room server: rooms, devices, tasks, durable state
+apps/node         device connector that dials out to a room
+packages/protocol shared message types and validation
+site/             the static website and the sandbox room (see site/README.md)
+docs/             product, architecture, roadmap and the Phase 1 contract
+```
+
 ## Current implementation milestone
 
 Implementation focuses on the cross-device transport boundary: a room server, shared protocol package, and outbound device connector. The Phase 1 proof is one authenticated room delivering a task to an explicitly authorized device-scoped session, replaying it after an offline period, and preserving an authorized idempotent acknowledgement in durable room state.
