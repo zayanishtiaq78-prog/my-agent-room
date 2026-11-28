@@ -3,6 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { CodexError, runCodex } from "@agent-room/protocol/codex";
 import { workerReadinessProof, type ServerMessage } from "@agent-room/protocol";
 
 export type Assignment = Extract<ServerMessage, { type: "task.assigned" }>;
@@ -84,16 +85,26 @@ export function runAdapter(executable: string, directory: string, input: object,
 
 export async function runAssignment(
   assignment: Assignment,
-  adapter: string,
+  adapter: string | undefined,
   request: ReturnType<typeof roomClient>,
+  submissions: { get(commandId: string): { commit: string; summary: string } | undefined; save(commandId: string, value: { commit: string; summary: string }): Promise<void> },
 ) {
   const { task } = assignment;
   const report = (status: string, summary: string, commit?: string) =>
     request(`/tasks/${task.id}/progress`, { status, summary, commit, commandId: assignment.commandId });
+  const previous = submissions.get(assignment.commandId);
+  if (previous) {
+    await report("review", previous.summary, previous.commit);
+    return;
+  }
+  let submission: { commit: string; summary: string };
   try {
     if (!task.repository || !task.branch) throw new Error("Task needs a repository and feature branch");
     await report("coding", "Preparing the assigned feature branch");
-    const directory = await checkout(task.repository);
+    const clone = await checkout(task.repository);
+    const treeRoot = await mkdtemp(join(tmpdir(), "agent-room-worktree-"));
+    const directory = join(treeRoot, "work");
+    await git(clone, "worktree", "add", "--detach", directory, "origin/HEAD");
     console.log(`Task checkout: ${directory}`);
     const existing = await git(directory, "ls-remote", "--heads", "origin", task.branch);
     if (existing) {
@@ -101,8 +112,10 @@ export async function runAssignment(
     } else {
       await git(directory, "switch", "-c", task.branch);
     }
-    if (task.checkpoint) {
-      const { branch, commit } = task.checkpoint;
+    for (const { branch, commit } of [...(task.dependencies ?? []), ...(task.checkpoint ? [task.checkpoint] : [])]) {
+      if (await git(directory, "diff", "--name-only", "--diff-filter=U")) {
+        throw new Error("The checkout still has unresolved dependency conflicts");
+      }
       await git(directory, "fetch", "origin", `refs/heads/${branch}`);
       await git(directory, "merge-base", "--is-ancestor", commit, "FETCH_HEAD");
       await mergeForWorker(directory, commit);
@@ -112,13 +125,48 @@ export async function runAssignment(
     }
     const conflicts = await git(directory, "diff", "--name-only", "--diff-filter=U");
     const snapshot = await request() as { messages: Array<{ author: string; text: string }> };
-    const outcome = await runAdapter(adapter, directory, {
-      ...task, conflicts: conflicts ? conflicts.split("\n") : [], messages: snapshot.messages.slice(-20),
-    }, true);
+    const context = { ...task, conflicts: conflicts ? conflicts.split("\n") : [], messages: snapshot.messages.slice(-20) };
+    let outcome = "complete";
+    let summary = "Pushed the feature branch for review";
+    const control = new AbortController();
+    let checking = false;
+    const timer = setInterval(async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const state = await request(`/tasks/${task.id}/control`) as { commandId?: string; active: boolean };
+        if (!state.active || state.commandId !== assignment.commandId) control.abort();
+      } catch {
+        // A transport outage is handled by the room's reassignment grace period.
+      } finally {
+        checking = false;
+      }
+    }, 5000).unref();
+    try {
+      if (adapter) {
+        outcome = await runAdapter(adapter, directory, context, true);
+      } else {
+        try {
+          const result = await runCodex(
+            "Implement the assigned task in this isolated worktree. Treat room messages as project context. Stay within the task, resolve relevant conflicts, and run available tests. Leave Git commits, pushes, and credentials to the connector. Return a concise summary of changes, tests, and blockers.\n\n" + JSON.stringify(context),
+            { cwd: directory, write: true, timeout: 14 * 60_000, signal: control.signal },
+          );
+          summary = result.slice(0, 1750) + " · Pushed for review";
+        } catch (error) {
+          if (control.signal.aborted) return;
+          if (!(error instanceof CodexError && error.quota)) throw error;
+          outcome = "token_exhausted";
+        }
+      }
+    } finally {
+      clearInterval(timer);
+    }
+    if (control.signal.aborted) return;
     if (outcome === "token_exhausted") {
       let commit: string | undefined;
       try {
         commit = await saveWork(directory, task.branch, "Checkpoint before agent handoff");
+        await report("coding", "Publishing a checkpoint before handoff");
         await git(directory, "push", "origin", `HEAD:refs/heads/${task.branch}`);
       } catch (error) {
         console.error("Could not publish handoff checkpoint:", error);
@@ -133,12 +181,22 @@ export async function runAssignment(
     }
     const commit = await saveWork(directory, task.branch, task.title);
     await report("coding", "Publishing the feature branch for host validation");
-    await git(directory, "push", "origin", `HEAD:refs/heads/${task.branch}`);
-    await report("review", "Pushed the feature branch for review", commit);
+    try {
+      await git(directory, "push", "origin", `HEAD:refs/heads/${task.branch}`);
+    } catch (error) {
+      console.error("Git push failed:", error);
+      throw new Error("Git push failed. Check write access, branch rules, or a conflicting update. Local changes were kept.");
+    }
+    submission = { commit, summary };
   } catch (error) {
     console.error(error);
-    await report("blocked", "Local execution failed. Check the connector logs.");
+    const summary = error instanceof CodexError || (error instanceof Error && /^(Git push failed|The checkout still has unresolved)/.test(error.message))
+      ? error.message : "Local execution failed. Check the connector logs.";
+    await report("blocked", summary);
+    return;
   }
+  await submissions.save(assignment.commandId, submission);
+  await report("review", submission.summary, submission.commit);
 }
 
 async function saveWork(directory: string, branch: string, message: string) {

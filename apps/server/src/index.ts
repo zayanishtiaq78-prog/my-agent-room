@@ -1,31 +1,39 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import Fastify, { type FastifyServerOptions } from "fastify";
 import websocket from "@fastify/websocket";
+import { z } from "zod";
 import {
   createRoomRequestSchema, createTaskRequestSchema, deviceMessageSchema, registerDeviceRequestSchema,
   chatRequestSchema, executionRequestSchema, handoffRequestSchema, progressRequestSchema, reviewRequestSchema, roadmapRequestSchema,
   type DeviceMessage, workerReadinessProof, type ServerMessage,
 } from "@agent-room/protocol";
-import { RoomStore, StoreError, type TaskRecord } from "./store.js";
+import { defaultDisconnectGraceMs, RoomStore, StoreError, type TaskRecord } from "./store.js";
 
-import { checkHostModel, planProject } from "./planner.js";
+import { planProject } from "./planner.js";
 
 export async function buildApp(
   filePath = process.env.AGENT_ROOM_DATA ?? "data/state.json",
   options: FastifyServerOptions = { logger: true },
+  disconnectGraceMs = defaultDisconnectGraceMs,
 ) {
-  const store = new RoomStore(filePath);
+  const store = new RoomStore(filePath, disconnectGraceMs);
   await store.load();
   const app = Fastify(options);
-  await app.register(websocket);
+  await app.register(websocket, { options: { maxPayload: 16 * 1024 } });
+  const activePlans = new Set<string>();
+  const setups = new Map<string, { roomId: string; token: string; deviceId: string | undefined; expires: number }>();
   const sockets = new Map<string, Set<{ readyState: number; send(data: string): void }>>();
   const sendTask = (task: TaskRecord) => {
     for (const socket of sockets.get(task.targetDeviceId) ?? []) {
       if (socket.readyState === 1) socket.send(JSON.stringify(assignedMessage(task)));
     }
   };
+  const disconnectTimers = new Set<NodeJS.Timeout>();
+  app.addHook("onClose", async () => {
+    for (const timer of disconnectTimers) clearTimeout(timer);
+  });
   const dispatch = async (roomId: string) => (await store.dispatch(roomId)).forEach(sendTask);
 
   app.addHook("onSend", async (_request, reply, payload) => {
@@ -82,10 +90,42 @@ export async function buildApp(
     return reply.header("Cache-Control", "no-store").send({ joinCode: room.joinCode });
   });
 
+  app.post<{ Params: { roomId: string } }>("/api/rooms/:roomId/setup", async (request, reply) => {
+    const { roomId } = request.params;
+    const token = bearer(request.headers.authorization);
+    const deviceId = deviceHeader(request.headers["x-agent-device"]);
+    if (deviceId) store.authenticateDevice(roomId, deviceId, token);
+    else store.authenticateAdmin(roomId, token);
+    for (const [key, setup] of setups) {
+      if (setup.expires <= Date.now() || (setup.roomId === roomId && setup.deviceId === deviceId)) setups.delete(key);
+    }
+    const ticket = randomBytes(32).toString("base64url");
+    setups.set(ticket, { roomId, token, deviceId, expires: Date.now() + 5 * 60_000 });
+    return reply.header("Cache-Control", "no-store").send({ ticket });
+  });
+
+  app.post("/api/setup/redeem", async (request, reply) => {
+    const { ticket } = z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(request.body);
+    const setup = setups.get(ticket);
+    setups.delete(ticket);
+    if (!setup || setup.expires <= Date.now()) throw new StoreError("unauthorized_setup", "Setup expired or was already used. Copy a fresh command from the room.");
+    if (setup.deviceId) store.authenticateDevice(setup.roomId, setup.deviceId, setup.token);
+    else store.authenticateAdmin(setup.roomId, setup.token);
+    const { roomId, deviceId, token } = setup;
+    return reply.header("Cache-Control", "no-store").send({ roomId, deviceId, token });
+  });
+
+  app.post<{ Params: { roomId: string } }>("/api/rooms/:roomId/main-agent", async (request) => {
+    const { instance, machineId, action } = z.object({
+      instance: z.uuid(), machineId: z.uuid(), action: z.enum(["ready", "stop"]),
+    }).parse(request.body);
+    store.mainAgent(request.params.roomId, bearer(request.headers.authorization), instance, machineId, action);
+    if (action === "ready") await dispatch(request.params.roomId);
+    return { ok: true };
+  });
+
   app.post<{ Params: { roomId: string } }>("/api/rooms/:roomId/start", async (request) => {
     const token = bearer(request.headers.authorization);
-    const room = store.authenticateAdmin(request.params.roomId, token);
-    if (room.lobby && !room.callStartedAt) await checkHostModel();
     await store.startCall(request.params.roomId, token);
     return { ok: true };
   });
@@ -96,9 +136,17 @@ export async function buildApp(
     if (room.lobby && !room.callStartedAt) {
       throw new StoreError("call_not_started", "Start the call from the lobby first");
     }
-    if (room.lobby) await checkHostModel();
+    if (room.lobby) store.requireMainAgent(room.id);
     const { prompt } = roadmapRequestSchema.parse(request.body);
-    return store.saveRoadmap(request.params.roomId, token, prompt, await planProject(prompt));
+    if (activePlans.has(room.id)) throw new StoreError("planning_in_progress", "The main agent is already drafting this roadmap");
+    activePlans.add(room.id);
+    try {
+      const roadmap = await planProject(prompt, room.lobby, room.repository);
+      if (room.lobby) store.requireMainAgent(room.id);
+      return await store.saveRoadmap(room.id, token, prompt, roadmap);
+    } finally {
+      activePlans.delete(room.id);
+    }
   });
 
   app.post<{ Params: { roomId: string } }>("/api/rooms/:roomId/execution", async (request) => {
@@ -119,6 +167,7 @@ export async function buildApp(
     if (!deviceId) throw new StoreError("unauthorized_device", "Missing device ID");
     await store.progress(request.params.roomId, deviceId, bearer(request.headers.authorization), request.params.taskId,
       progressRequestSchema.parse(request.body));
+    await dispatch(request.params.roomId);
     return { ok: true };
   });
 
@@ -128,6 +177,33 @@ export async function buildApp(
     await store.handoff(request.params.roomId, deviceId, bearer(request.headers.authorization),
       request.params.taskId, handoffRequestSchema.parse(request.body));
     await dispatch(request.params.roomId);
+    return { ok: true };
+  });
+
+  app.get<{ Params: { roomId: string; taskId: string } }>("/api/rooms/:roomId/tasks/:taskId/control", async (request) => {
+    const deviceId = deviceHeader(request.headers["x-agent-device"]);
+    if (!deviceId) throw new StoreError("unauthorized_device", "Missing device ID");
+    return store.taskControl(request.params.roomId, deviceId, bearer(request.headers.authorization), request.params.taskId);
+  });
+
+  app.post<{ Params: { roomId: string; taskId: string } }>("/api/rooms/:roomId/tasks/:taskId/cancel", async (request) => {
+    const { roomId, taskId } = request.params;
+    await store.cancelTask(roomId, bearer(request.headers.authorization), taskId);
+    await dispatch(roomId);
+    return { ok: true };
+  });
+
+  app.post<{ Params: { roomId: string; taskId: string } }>("/api/rooms/:roomId/tasks/:taskId/merge", async (request) => {
+    const { roomId, taskId } = request.params;
+    const input = z.discriminatedUnion("action", [
+      z.object({ action: z.literal("authorize"), commit: z.string().regex(/^[a-f0-9]{40}$/) }),
+      z.object({ action: z.literal("complete"), commit: z.string().regex(/^[a-f0-9]{40}$/), instance: z.uuid() }),
+      z.object({ action: z.literal("fail"), commit: z.string().regex(/^[a-f0-9]{40}$/), instance: z.uuid(), feedback: z.string().trim().min(1).max(1000) }),
+    ]).parse(request.body);
+    const token = bearer(request.headers.authorization);
+    if (input.action === "authorize") await store.authorizeMerge(roomId, token, taskId, input.commit);
+    else if (input.action === "complete") await store.finishMerge(roomId, token, taskId, input.commit, input.instance);
+    else await store.mergeFailed(roomId, token, taskId, input.commit, input.instance, input.feedback);
     return { ok: true };
   });
 
@@ -161,7 +237,7 @@ export async function buildApp(
       if (lobby && sockets.get(deviceId)?.size) {
         throw new StoreError("agent_already_running", "This contributor already has a running connector");
       }
-      store.connectDevice(roomId, deviceId, deviceToken, machineId);
+      store.connectDevice(roomId, deviceId, deviceToken, machineId, hello.slots);
       authenticated = { roomId, deviceId, lobby };
       if (lobby) armDeadline(30_000);
       const deviceSockets = sockets.get(deviceId) ?? new Set();
@@ -205,7 +281,7 @@ export async function buildApp(
         if (!authenticated) throw new StoreError("unauthorized_device", "Authenticate before sending device events");
         if (message.type === "device.heartbeat") {
           if (authenticated.lobby) armDeadline(30_000);
-          await store.heartbeat(authenticated.roomId, authenticated.deviceId);
+          store.heartbeat(authenticated.roomId, authenticated.deviceId);
         }
         if (message.type === "task.acknowledged") {
           await store.acknowledgeTask(authenticated.roomId, authenticated.deviceId, message);
@@ -227,7 +303,19 @@ export async function buildApp(
       deviceSockets?.delete(socket);
       if (deviceSockets?.size === 0) {
         sockets.delete(authenticated.deviceId);
-        await store.markDevice(authenticated.roomId, authenticated.deviceId, "offline");
+        const { roomId, deviceId, lobby } = authenticated;
+        try {
+          await store.markDevice(roomId, deviceId, "offline");
+          if (lobby) {
+            const timer = setTimeout(() => {
+              disconnectTimers.delete(timer);
+              void dispatch(roomId).catch((error) => app.log.error(error));
+            }, disconnectGraceMs).unref();
+            disconnectTimers.add(timer);
+          }
+        } catch (error) {
+          app.log.error(error);
+        }
       }
     });
   });
@@ -250,7 +338,7 @@ function assignedMessage(task: TaskRecord): ServerMessage {
     task: {
       id: task.id, title: task.title, description: task.instructions ? `${task.description}\n\nReview feedback: ${task.instructions}` : task.description,
       repository: task.repository, branch: task.branch,
-      checkpoint: task.checkpoint, handoffSummary: task.handoffSummary,
+      checkpoint: task.checkpoint, dependencies: task.dependencies, handoffSummary: task.handoffSummary,
       targetDeviceId: task.targetDeviceId, targetSessionId: task.targetSessionId,
     },
   };

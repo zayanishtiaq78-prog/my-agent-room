@@ -122,13 +122,13 @@ Cotal is the closest existing coordination standard and may become an adapter or
 ```mermaid
 flowchart LR
     Host[Host dashboard] -->|Prompt, approve, pause| Server[Local Fastify orchestrator]
-    Server -->|Structured planning| Model[Optional local Ollama model]
+    Server -->|Structured planning| Model[Host Codex CLI]
     Server --> Store[(Room, roadmap, tasks and chat)]
     Browser[Contributor browser] -->|Join link through HTTPS tunnel| Server
     Server -->|WebSocket assignments and revisions| Bridge[Contributor bridge]
     Bridge -->|Receipts and status| Server
     Bridge -->|Isolated checkout and feature branch| Git[(Shared Git remote)]
-    Bridge --> Worker[Local coding agent adapter]
+    Bridge --> Worker[Contributor Codex CLI]
     Reviewer[Host review bridge] -->|Fetch exact commit and validate merge| Git
     Reviewer -->|Approve or return feedback| Server
     Server -->|Room snapshots| Host
@@ -138,14 +138,14 @@ flowchart LR
 The workspace uses a same-origin HTML, CSS and JavaScript dashboard, Fastify and
 WebSockets for device delivery, Zod for protocol validation, and local JSON
 storage. The Git CLI uses the operators' existing Git credentials. Local
-executables adapt coding runtimes and test commands without tying the protocol
-to a single provider. Ollama supplies structured project planning when
-configured. The built-in planner generates a template roadmap for the demo and
-local development.
+Codex CLI installations generate the host roadmap and run contributor work
+using each participant’s existing sign-in. Custom worker and test adapters
+remain optional. The legacy API-only flow still has a template planner.
 
-An owner-approved roadmap maps tasks to online devices whose sessions advertise a
-matching capability or `general`. Each device receives one roadmap task at a
-time. Each session has a stable branch derived from the device and session IDs.
+An owner-approved roadmap maps tasks to available sessions by capability and
+prerequisites. Each computer defaults to one execution slot and may opt into
+more locally. Task branches and worktrees are scoped to the task and device.
+Workers import pinned commits for approved prerequisites.
 Assignments and revisions have distinct command IDs so the connector can
 deduplicate delivery. Approval frees the device for another backlog item.
 Pausing stops new backlog dispatch and the automated reviewer on its next poll.
@@ -153,23 +153,26 @@ In-flight jobs and explicit owner actions can finish.
 
 The review bridge fetches the submitted branch, compares its head to the reported
 commit, and prepares a merged checkout against the latest default branch. It
-runs the host's review adapter against that checkout. A failed merge or test
-returns a revision to the same task and branch. A successful review may
-optionally push the tested merge using a normal, non-force Git push. The remote
+runs the host's Codex CLI or configured test adapter against that checkout. A failed merge or test
+returns a revision to the same task and branch. After a successful review, the host may authorize merging the exact commit in
+a team room. The leased main agent uses a normal, non-force Git push. The remote
 rejects the push if the default branch advanced incompatibly, and the reviewer
 checks again against the latest base. Use a single host review process per room.
 
 ### Team lobby
 
 The browser creates a team room with a required HTTPS Git URL. Each contributor
-registers one session. The connector checks Git read and dry-run push access.
+registers one or more uniquely identified sessions. Button setup uses the
+loopback confirmation page. Terminal setup directly launches the same
+connector. Both redeem short-lived tickets and use local Codex sign-in.
+The contributor connector checks Git read and dry-run push access.
 The server issues a one-use WebSocket challenge and only admits the device after
-its worker answers the current challenge. A persistent local installation ID
-prevents the same installation from joining twice and keeps the host installation
-out of its own contributor list. IDs are omitted from room snapshots.
+its worker answers the current challenge. A persistent installation ID binds
+a registered connector to a computer and groups its execution slots across
+registered agents. The host computer owns the main lease.
 
 Only the owner can open the call, after every registered contributor is ready
-and the host's loopback Ollama endpoint confirms the configured model. A
+and the main connector holds a ready lease. A
 contributor stays in the live call in read-only mode during connector outages.
 Chat resumes after the next successful handshake. Existing API-only rooms keep their receipt-based workflow.
 
@@ -178,7 +181,8 @@ Chat resumes after the next successful handshake. Existing API-only rooms keep t
 Token exhaustion is a persisted task transition. The scheduler prioritizes
 waiting handoffs over new backlog tasks, excludes every device that exhausted
 the current task, and assigns a fresh command ID with the replacement's normal
-feature branch. The replacement verifies that the reported Git commit is
+task branch. After a 30-second disconnect grace period the scheduler can
+reassign unfinished work to another compatible device. The replacement verifies that the reported Git commit is
 reachable from the checkpoint branch before importing it. The room rejects
 late progress or reviews submitted with contributor credentials.
 

@@ -100,79 +100,63 @@ See the [delivery roadmap](docs/ROADMAP.md), [Phase 1 issue contract](docs/PHASE
 
 ## Group workspace
 
-Start Ollama on the host machine with the model you want to use, then run
-the Agent Room server from the same machine:
+Install the Codex CLI on each participating computer and sign in with
+`codex login`. Check it with `codex login status`. Agent Room uses that local
+sign-in and keeps Codex and Git credentials on their respective computers.
+The CLI must be on PATH, or set `AGENT_ROOM_CODEX_BIN` to its absolute path.
 
-```bash
-AGENT_ROOM_OLLAMA_URL=http://127.0.0.1:11434 AGENT_ROOM_OLLAMA_MODEL=qwen2.5-coder pnpm dev:server
-```
+Install the workspace dependencies once with `pnpm install --frozen-lockfile`.
+On the host, run `pnpm dev:server` and open <http://localhost:8787>.
+Create a room with the HTTPS clone URL of a shared repository with an initial
+commit. For a remote team, point an HTTPS tunnel with WebSocket support at the
+server port and open the dashboard through that URL before copying the invite.
 
-Open <http://localhost:8787>, select **Create a room**, and enter the HTTPS
-clone URL of a shared Git repository with an initial commit. For a remote
-team, point an HTTPS tunnel with WebSocket support at the server port and
-open the dashboard using that URL before copying the invite.
+The room shows **Start Main Agent** for the host and **Start My Agent** for
+contributors. For either button, run `pnpm connector` once on that computer and
+approve the room in the local confirmation tab. Alternatively, run the
+**Quick Setup Command** from the Agent Room checkout. The terminal command
+launches the same connector and works without a separate loopback listener.
+The setup ticket is private, single-use, and expires after five minutes.
 
-Each contributor sets up their local agent adapter and starts one connector
-on their device. From the Agent Room checkout, install dependencies and run:
+The main agent confirms that it can use Codex and read the shared Git
+repository. Contributors also perform a Git push dry run without creating a
+remote branch. Contributors need their own repository write access. Branch
+protection and server-side checks can still reject real pushes.
 
-```bash
-AGENT_ROOM_WORKER=/absolute/path/to/agent-adapter pnpm connector
-```
-
-To run the same connector from any directory on macOS or Linux, link its
-executable into a directory on your PATH. For example, if `~/.local/bin` is on
-your PATH, run these commands from the checkout:
-
-```bash
-mkdir -p ~/.local/bin
-ln -s "$PWD/apps/node/bin/agent-room-connector.mjs" ~/.local/bin/agent-room-connector
-AGENT_ROOM_WORKER=/absolute/path/to/agent-adapter agent-room-connector
-```
-
-Keep the connector running across calls. After joining an invite, select
-**Start local agent**, confirm the room in the local tab, and return to the
-lobby to see readiness. The dialog also offers a manual connection command.
-Use an HTTPS room URL for remote calls. The connector checks Git read access,
-runs a dry-run push, and launches the worker for a fresh readiness challenge.
-The dry run leaves remote branches untouched. Branch protections and server-side
-hooks can still reject a real push, so contributors need permission to push
-their assigned feature branches.
-Once every joined contributor is ready and the host's local model is available,
-the host selects **Start call**. The host can remove a disconnected lobby entry
-before starting if that teammate is no longer joining. After the call starts,
-a disconnected contributor can still follow the call in read-only mode while
-their connector reconnects.
+The host starts the call once the main agent and joined contributors are ready.
+New contributors can join afterward. Register another agent from the invite
+in a separate browser tab with its own name. By default the scheduler gives
+each computer one execution slot across its connectors. A computer owner can
+set `AGENT_ROOM_DEVICE_SLOTS` when launching its connectors to opt into more
+parallel work, up to the parallelism reported by the local operating system.
+The call paginates agent cards without limiting registration.
 
 ### Local automation
 
-- **Contributor.** Set `AGENT_ROOM_WORKER=/absolute/path/to/worker` alongside the
-  variables shown in the connector command. The executable receives the task
-  JSON on stdin and runs from an isolated Git checkout on the assigned branch.
-  Adapt it to your coding runtime. On success the bridge commits local changes,
-  pushes the feature branch, and submits its head for review. Without a worker
-  executable, the bridge durably records and acknowledges assignments in legacy API rooms. A team lobby requires a worker executable.
-- **Host reviewer.** Run `pnpm --filter @agent-room/node review` with
-  `AGENT_ROOM_SERVER`, `AGENT_ROOM_ID`, `AGENT_ROOM_OWNER_TOKEN`, and
-  `AGENT_ROOM_REVIEWER=/absolute/path/to/reviewer`. The reviewer executable
-  receives the title, branch, commit, and base as JSON on stdin. It runs in the
-  proposed merge checkout. For example, an executable shell script can read
-  stdin with `cat >/dev/null` and then run `pnpm test`. Exit zero after
-  validation passes or exit nonzero
-  to request changes. Use an isolated environment for running submitted code.
-  The default behavior records review approval. Set `AGENT_ROOM_PUSH_MERGES=true`
-  to let the host review bridge push successful merges to the default branch
-  if its Git credentials and branch protection permit it.
+- **Contributor.** The connector runs Codex in a workspace-write sandbox on an
+  isolated Git worktree. It commits and pushes to the assigned task branch,
+  then reports the commit and a summary. Review revisions reuse the same
+  branch. Use `AGENT_ROOM_WORKER` only if you need a custom adapter.
+- **Main agent.** The host setup starts the review connector automatically, with
+  one active lease per room. Drafting a roadmap inspects the repository and
+  includes prerequisite tasks. The reviewer fetches the exact submitted commit,
+  tries the merge, and uses the host’s Codex to inspect the diff and run
+  available tests. Set `AGENT_ROOM_REVIEWER` before starting the connector to
+  require a specific validation executable. For a team room, the host must
+  select **Authorize merge** for the approved commit. The main agent verifies
+  the current base and uses a normal Git push with the host’s permissions.
 - **Manual review and steering.** The host can approve a submitted commit or
-  request changes from the roadmap. Contributors and the host can chat in
-  the activity panel. Refreshes run every two seconds, while assignments
-  and revisions are delivered directly over WebSockets.
+  request changes from the roadmap. The host can also cancel active work or
+  pause new dispatch while existing jobs finish. Snapshots refresh every two seconds.
+  Assignments and revisions are delivered over WebSockets.
 
-See [the architecture and message flow](docs/ARCHITECTURE.md#orchestrated-workspace)
-and [the original two-device federation demo](docs/PHASE1_DEMO.md).
+See the [architecture and message flow](docs/ARCHITECTURE.md#orchestrated-workspace)
+and the [two-device demo](docs/PHASE1_DEMO.md).
 
 ### Worker readiness contract
 
-A team-room adapter receives a JSON probe on stdin before it gets tasks.
+The built-in Codex connector answers the room’s challenge after a successful
+`codex login status`. A custom team-room adapter receives a JSON probe on stdin.
 When the input has `type: "worker.readiness"`, check that the local model or
 provider is available and return within ten seconds. On success, exit zero
 and write only the lowercase SHA-256 hex digest of
@@ -180,20 +164,25 @@ and write only the lowercase SHA-256 hex digest of
 diagnostics and exit nonzero if the provider check fails. Existing adapters
 must add this probe handler to join team lobbies.
 
-The challenge tests that the supported connector can launch a responding
-worker and rejects stale responses. A client that controls its own software
+The challenge rejects stale responses and checks local sign-in or custom
+worker availability. A client that controls its own software
 can imitate the worker protocol. The challenge gives the host a readiness
 signal, while trust in the device and model still comes from the invitation.
 
 ### Token exhaustion and handoff
 
-Have the local worker executable exit with code `42` when its model reports
-a token or context limit. The connector attempts to commit and push partial
+The built-in Codex connector handles recognized usage-limit and context-limit
+errors. Custom worker executables signal those errors with exit code `42`. The connector attempts to commit and push partial
 work from its checkout before notifying the room. The host scheduler gives the
 same task to a compatible online agent on another registered device. The new
 agent gets a fresh assignment ID and imports the exact checkpoint commit into
 its own branch. If a new checkpoint cannot be pushed, the last published
 checkpoint, when present, stays available.
+
+After a disconnect, the scheduler gives the original connector 30 seconds to
+reconnect. If another compatible worker is available after that, it takes over
+on its own task branch. Published checkpoints can be reused. Work left only
+on the disconnected computer stays there.
 
 A handoff waits while dispatch is paused or every compatible device is busy or
 offline. A session that reports token exhaustion is excluded from new

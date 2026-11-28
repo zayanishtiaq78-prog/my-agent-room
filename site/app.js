@@ -7,9 +7,13 @@ try { auth = JSON.parse(sessionStorage.getItem(storageKey)); } catch { auth = nu
 let snapshot;
 let lastFeed = "";
 let lastRoadmap = "";
+let agentPage = 0;
+let setup;
+let setupRequest;
+let agentWasReady = false;
 let noticeTimer;
 const statuses = {
-  waiting_for_agent: "Waiting for another device", assigned: "Assigned", acknowledged: "Received", coding: "Coding", testing: "Running tests",
+  waiting_for_agent: "Waiting for another device", cancelled: "Cancelled", assigned: "Assigned", acknowledged: "Received", coding: "Coding", testing: "Running tests",
   blocked: "Troubleshooting", review: "In review", approved: "Approved",
 };
 
@@ -50,6 +54,9 @@ async function connect(credentials) {
   const data = await request(`/api/rooms/${encodeURIComponent(credentials.roomId)}`, undefined, credentials);
   if (!data.lobby) throw new Error("Create a new room to use the team lobby");
   auth = credentials;
+  agentPage = 0;
+  agentWasReady = false;
+  setup = undefined;
   sessionStorage.setItem(storageKey, JSON.stringify(auth));
   snapshot = data;
   render();
@@ -64,7 +71,7 @@ async function refresh() {
   render();
 }
 
-function tile(name, role, owner, status, work) {
+function tile(name, role, owner, status, work, activity) {
   const card = element("article", "", "tile");
   if (["Planning", "Coding", "Running tests", "Reviewing"].includes(status)) card.classList.add("active");
   const avatar = element("span", name.slice(0, 2).toUpperCase(), "avatar");
@@ -72,6 +79,7 @@ function tile(name, role, owner, status, work) {
   const details = element("div");
   details.append(element("h3", name), element("p", `${role} · ${owner}`, "meta"));
   if (work) details.append(element("code", work));
+  if (activity) details.append(element("p", activity, "meta agent-activity"));
   card.append(element("span", status, "status"), avatar, details);
   return card;
 }
@@ -92,6 +100,9 @@ function render() {
   const host = !auth.deviceId;
   const ready = (device) => device.status === "online" && device.workerReady;
   const ownDevice = devices.find((device) => device.id === auth.deviceId);
+  const localReady = host ? snapshot.mainAgentReady : Boolean(ownDevice && ready(ownDevice));
+  if (localReady && !agentWasReady && dialog.open && !$("#connection-details").hidden) dialog.close();
+  agentWasReady = localReady;
   const canEnter = snapshot.callStartedAt && (host || ownDevice?.joinedCall);
   const reconnecting = Boolean(canEnter && !host && !ready(ownDevice));
   $("#connection").textContent = reconnecting ? "Reconnecting · Read-only"
@@ -105,15 +116,16 @@ function render() {
     $("#lobby-title").textContent = goal;
     $("#lobby-repository").href = snapshot.repository;
     const readyCount = devices.filter(ready).length;
-    const canStart = devices.length > 0 && readyCount === devices.length;
+    const canStart = snapshot.mainAgentReady && devices.length > 0 && readyCount === devices.length;
     const lobbyStatus = devices.length ? `${readyCount} of ${devices.length} local agents ready` : "Invite a teammate to get started.";
     $("#lobby-status").textContent = lobbyStatus;
     $("#start-call").hidden = $("#lobby-invite").hidden = !host;
     $("#start-call").disabled = !canStart;
     $("#lobby-connector").hidden = host;
-    const rows = [element("li", `${ownerName} · Host orchestrator`)];
+    $("#main-connector").hidden = !host || snapshot.mainAgentReady;
+    const rows = [element("li", `${ownerName} · Main agent · ${snapshot.mainAgentReady ? "Ready" : "Waiting for connector"}`)];
     for (const device of devices) {
-      const row = element("li", `${device.ownerName} · ${device.sessions[0].name} · ${ready(device) ? "Ready" : "Waiting for connector"}`);
+      const row = element("li", `${device.ownerName} · ${device.sessions.map((session) => session.name).join(", ")} · ${ready(device) ? "Ready" : "Waiting for connector"}`);
       if (host && !snapshot.callStartedAt && !ready(device)) {
         const remove = element("button", "Remove");
         remove.addEventListener("click", () => act(async () => {
@@ -135,18 +147,34 @@ function render() {
   $("#approve").textContent = execution === "paused" ? "Resume dispatch" : "Approve & run";
   $("#pause").disabled = execution !== "running";
 
-  const cards = [tile("Orchestrator", "Project lead", ownerName,
-    tasks.some((task) => task.status === "review") ? "Reviewing" : execution === "running" ? "Coordinating" : "Idle")];
-  for (const device of devices.filter((entry) => ready(entry) || entry.joinedCall)) {
-    for (const session of device.sessions) {
-      const task = tasks.find((item) => item.targetDeviceId === device.id && item.targetSessionId === session.id && item.status !== "approved");
-      cards.push(tile(session.name, session.role, device.ownerName,
-        device.exhaustedSessions?.includes(session.id) ? "Out of tokens"
-          : device.status === "offline" ? "Offline" : statuses[task?.status] ?? "Idle", [task?.file, task?.branch].filter(Boolean).join(" · ")));
-    }
+  const card = tile("Orchestrator", "Main agent", ownerName,
+    !snapshot.mainAgentReady ? "Offline" : tasks.some((task) => task.status === "review") ? "Reviewing" : execution === "running" ? "Coordinating" : "Ready");
+  const taskByAgent = new Map();
+  for (const task of [...tasks].reverse()) {
+    if (["approved", "cancelled", "waiting_for_agent"].includes(task.status)) continue;
+    const key = JSON.stringify([task.targetDeviceId, task.targetSessionId]);
+    if (!taskByAgent.has(key)) taskByAgent.set(key, task);
   }
-  $("#agents").replaceChildren(...cards);
-  $("#participant-count").textContent = `${cards.length} ${cards.length === 1 ? "participant" : "participants"}`;
+  const recent = new Map(messages.map((message) => [message.author, message.text]));
+  const agents = devices.filter((entry) => ready(entry) || entry.joinedCall)
+    .flatMap((device) => device.sessions.map((session) => ({ device, session })));
+  const pageSize = 12;
+  const pageCount = Math.max(1, Math.ceil(agents.length / pageSize));
+  agentPage = Math.min(agentPage, pageCount - 1);
+  const cards = agents.slice(agentPage * pageSize, (agentPage + 1) * pageSize).map(({ device, session }) => {
+    const task = taskByAgent.get(JSON.stringify([device.id, session.id]));
+    const status = device.exhaustedSessions?.includes(session.id) ? "Out of tokens"
+      : device.status === "offline" ? (device.id === auth.deviceId ? "Reconnecting" : "Offline") : statuses[task?.status] ?? "Ready";
+    return tile(session.name, session.role, device.ownerName, status,
+      [task?.title, task?.file, task?.branch].filter(Boolean).join(" · "),
+      recent.get(`${device.ownerName} · ${device.name}`)?.slice(0, 160));
+  });
+  $("#agents").replaceChildren(card, ...cards);
+  $("#participant-count").textContent = `${agents.length + 1} ${agents.length ? "participants" : "participant"}`;
+  $("#agent-pages").hidden = pageCount === 1;
+  $("#agent-page").textContent = `Page ${agentPage + 1} of ${pageCount}`;
+  $("#agent-previous").disabled = agentPage === 0;
+  $("#agent-next").disabled = agentPage >= pageCount - 1;
 
   const roadmapKey = JSON.stringify([roadmap, tasks, host, execution]);
   if (roadmapKey !== lastRoadmap) {
@@ -184,6 +212,27 @@ function render() {
             }, event.submitter);
           });
           item.append(form);
+        }
+        if (entry.dependsOn?.length) {
+          item.append(element("p", "Depends on " + entry.dependsOn.map((dependency) => roadmap.tasks[dependency].title).join(", "), "meta"));
+        }
+        if (host && task && !["approved", "cancelled"].includes(task.status)) {
+          const cancel = element("button", "Cancel task");
+          cancel.addEventListener("click", () => act(async () => {
+            await request(roomPath(`/tasks/${task.id}/cancel`), {}, auth);
+            await refresh();
+          }, cancel));
+          item.append(cancel);
+        }
+        if (task?.mergedAt) item.append(element("p", "Merged", "meta"));
+        if (host && task?.status === "approved" && !task.mergedAt) {
+          const merge = element("button", task.mergeAuthorized ? "Merge authorized" : "Authorize merge");
+          merge.disabled = Boolean(task.mergeAuthorized);
+          merge.addEventListener("click", () => act(async () => {
+            await request(roomPath(`/tasks/${task.id}/merge`), { action: "authorize", commit: task.commit }, auth);
+            await refresh();
+          }, merge));
+          item.append(merge);
         }
         list.append(item);
       });
@@ -224,8 +273,8 @@ submit("#create-room", async ({ ownerName, goal, repository }) => {
   const room = await request("/api/rooms", { ownerName, goal, repository, lobby: true });
   await connect({ roomId: room.roomId, token: room.adminToken, joinCode: room.joinCode });
   $("#project-prompt").value = goal;
-  dialog.close();
-  notify("Room created. Copy the invite to bring teammates into the lobby.");
+  showConnector();
+  notify("Room created. Start the main agent, then invite your teammates.");
 });
 
 submit("#reconnect-form", async ({ roomId, token }) => {
@@ -237,7 +286,7 @@ submit("#join-room", async ({ ownerName, name, capabilities }) => {
   const roomId = invite.get("room");
   const result = await request(`/api/rooms/${encodeURIComponent(roomId)}/devices`, {
     joinCode: invite.get("invite"), ownerName, name,
-    sessions: [{ id: "local", name, role: "Contributor", runtime: "other", capabilities: capabilities.split(",").map((value) => value.trim()).filter(Boolean) }],
+    sessions: [{ id: "local", name, role: "Contributor", runtime: "codex", capabilities: capabilities.split(",").map((value) => value.trim()).filter(Boolean) }],
   });
   await connect({ roomId, token: result.deviceToken, deviceId: result.deviceId });
   history.replaceState({}, "", location.pathname);
@@ -282,15 +331,27 @@ $("#start-call").addEventListener("click", () => act(async () => {
   await refresh();
 }));
 
+async function prepareSetup(force = false) {
+  if (!force && setup && setup.expires > Date.now()) return setup;
+  if (setupRequest) return setupRequest;
+  const current = auth;
+  setupRequest = request(roomPath("/setup"), {}, current).then(({ ticket }) => {
+    if (auth !== current) throw new Error("The active room changed");
+    setup = { ticket, expires: Date.now() + 4 * 60_000 };
+    $("#connector").textContent = `pnpm connector '${location.origin}' '${ticket}'`;
+    return setup;
+  }).finally(() => { setupRequest = undefined; });
+  return setupRequest;
+}
+
 function showConnector() {
-  $("#dialog-title").textContent = "Connect your local agent";
+  $("#dialog-title").textContent = auth.deviceId ? "Connect your Codex agent" : "Connect the main Codex agent";
+  $("#start-local-agent").textContent = auth.deviceId ? "Start My Agent" : "Start Main Agent";
   $("#create-room").hidden = $("#join-room").hidden = $("#reconnect").hidden = $("#invite-link-form").hidden = true;
   $("#connection-details").hidden = false;
-  $("#connector").textContent = [
-    `AGENT_ROOM_SERVER=${location.origin}`, `AGENT_ROOM_ID=${auth.roomId}`,
-    `AGENT_ROOM_DEVICE_ID=${auth.deviceId}`, `AGENT_ROOM_DEVICE_TOKEN=${auth.token}`, "AGENT_ROOM_WORKER=/absolute/path/to/agent-adapter", "pnpm dev:node",
-  ].join(" ");
+  $("#other-room").hidden = Boolean(auth.deviceId);
   if (!dialog.open) dialog.showModal();
+  void act(() => prepareSetup());
 }
 
 $("#copy-owner").addEventListener("click", () => act(async () => {
@@ -300,20 +361,38 @@ $("#copy-owner").addEventListener("click", () => act(async () => {
 }));
 
 function startLocalAgent() {
-  if (!auth?.deviceId) return;
-  const local = new URL("http://127.0.0.1:47837/");
-  local.hash = new URLSearchParams({
-    server: location.origin, roomId: auth.roomId, deviceId: auth.deviceId, token: auth.token,
+  if (!auth) return;
+  const popup = window.open("about:blank", "_blank");
+  if (!popup) {
+    notify("Allow the local confirmation tab or use the quick setup command.");
+    showConnector();
+    return;
+  }
+  popup.opener = null;
+  void act(async () => {
+    try {
+      const { ticket } = await prepareSetup(true);
+      const local = new URL("http://127.0.0.1:47837/");
+      local.hash = new URLSearchParams({ server: location.origin, ticket });
+      popup.location.replace(local.href);
+    } catch (error) {
+      popup.close();
+      throw error;
+    }
   });
-  window.open(local.href, "_blank", "noopener,noreferrer");
 }
 
 $("#start-local-agent").addEventListener("click", startLocalAgent);
-
+$("#main-connector").addEventListener("click", startLocalAgent);
+$("#refresh-setup").addEventListener("click", () => act(() => prepareSetup(true)));
 $("#copy-connector").addEventListener("click", () => act(async () => {
+  await prepareSetup(true);
   await navigator.clipboard.writeText($("#connector").textContent);
-  notify("Connector command copied.");
+  notify("Quick setup command copied.");
 }));
+for (const [selector, change] of [["#agent-previous", -1], ["#agent-next", 1]]) {
+  $(selector).addEventListener("click", () => { agentPage += change; render(); });
+}
 
 function copyInvite() { return act(async () => {
   const { joinCode } = await request(roomPath("/invite"), undefined, auth);
@@ -333,7 +412,8 @@ function openCreate() {
   if (!dialog.open) dialog.showModal();
 }
 
-$("#open-room").addEventListener("click", () => snapshot && auth?.deviceId ? showConnector() : openCreate());
+$("#open-room").addEventListener("click", () => snapshot ? showConnector() : openCreate());
+$("#other-room").addEventListener("click", openCreate);
 $("#create-from-landing").addEventListener("click", openCreate);
 $("#lobby-connector").addEventListener("click", startLocalAgent);
 $("#join-from-landing").addEventListener("click", () => {

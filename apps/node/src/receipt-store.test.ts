@@ -31,3 +31,14 @@ describe("ReceiptStore", () => {
     expect(restarted.receipts()).toEqual([assignment]);
   });
 });
+
+it("persists a pushed submission so a restarted connector can report it without running the worker again", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "agent-room-submissions-"));
+  const path = join(directory, "inbox.json");
+  const store = new ReceiptStore(path);
+  const result = { commit: "a".repeat(40), summary: "Pushed for review" };
+  await store.save("command", result);
+  const restarted = new ReceiptStore(path);
+  await restarted.load();
+  expect(restarted.get("command")).toEqual(result);
+});

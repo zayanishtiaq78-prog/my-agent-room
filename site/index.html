@@ -39,7 +39,8 @@
       <div class="controls">
         <button id="lobby-invite" hidden>Copy invite</button>
         <button id="start-call" class="primary" hidden>Start call</button>
-        <button id="lobby-connector" class="primary" hidden>Start local agent</button>
+        <button id="main-connector" class="primary" hidden>Start Main Agent</button>
+        <button id="lobby-connector" class="primary" hidden>Start My Agent</button>
       </div>
     </section>
   </main>
@@ -47,6 +48,9 @@
     <section class="workspace" aria-label="Workspace">
       <div class="heading"><div><p class="eyebrow">WORKSPACE</p><h1 id="room-title">Build room</h1></div><p id="participant-count"></p></div>
       <div id="agents" class="agents"></div>
+      <nav id="agent-pages" class="controls agent-pages" aria-label="Agent pages" hidden>
+        <button id="agent-previous">Previous</button><span id="agent-page"></span><button id="agent-next">Next</button>
+      </nav>
       <section class="panel command">
         <h2>Project command</h2>
         <form id="prompt-form">
@@ -103,14 +107,14 @@
     </form>
     <section id="connection-details" hidden>
       <h3>Local connector</h3>
-      <p>Start the Agent Room connector on this device once, then use this button for each room.</p>
-      <button id="start-local-agent" class="primary" type="button">Start local agent</button>
-      <details>
-        <summary>Manual connection</summary>
-        <p>From your Agent Room checkout, run this command with the path to your local agent adapter.</p>
-        <pre id="connector"></pre>
-        <button id="copy-connector">Copy command</button>
-      </details>
+      <p>Sign in to Codex on this computer. For button setup, run <code>pnpm connector</code> once in your Agent Room checkout, then approve the room in the local tab.</p>
+      <button id="start-local-agent" class="primary" type="button">Start My Agent</button>
+      <h4>Quick Setup Command</h4>
+      <p>Run the command in your Agent Room checkout. The setup ticket is private, single-use, and expires in five minutes.</p>
+      <pre id="connector"></pre>
+      <button id="copy-connector" type="button">Copy setup command</button>
+      <button id="refresh-setup" type="button">Refresh setup command</button>
+      <button id="other-room" type="button" hidden>Open another room</button>
     </section>
   </dialog>
 </body>

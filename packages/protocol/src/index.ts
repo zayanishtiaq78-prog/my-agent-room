@@ -28,7 +28,7 @@ export const registerDeviceRequestSchema = z.object({
   joinCode: z.string().regex(/^(?:[a-zA-Z0-9]{6}|[a-zA-Z0-9_-]{43})$/),
   name: z.string().min(1).max(80),
   ownerName: z.string().min(1).max(80),
-  sessions: z.array(agentSessionSchema).min(1).max(20).superRefine((sessions, context) => {
+  sessions: z.array(agentSessionSchema).min(1).superRefine((sessions, context) => {
     const sessionIds = new Set<string>();
     for (const [index, session] of sessions.entries()) {
       if (sessionIds.has(session.id)) {
@@ -54,6 +54,7 @@ export const deviceHelloSchema = z.object({
   deviceId: z.string().uuid(),
   deviceToken: z.string().min(20),
   machineId: z.uuid().optional(),
+  slots: z.number().int().positive().optional(),
 });
 
 export const deviceMessageSchema = z.discriminatedUnion("type", [
@@ -73,7 +74,7 @@ export type DeviceMessage = z.infer<typeof deviceMessageSchema>;
 
 const commitSchema = z.string().regex(/^[a-f0-9]{40}$/);
 const checkpointSchema = z.object({
-  branch: z.string().regex(/^agent-room\/[a-f0-9-]{36}\/[a-f0-9]{12}$/),
+  branch: z.string().regex(/^agent-room\/[a-f0-9-]{36}\/[a-f0-9]{12}(?:\/[a-f0-9-]{36})?$/),
   commit: commitSchema,
 });
 
@@ -98,6 +99,7 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
       repository: z.string().optional(),
       branch: z.string().optional(),
       checkpoint: checkpointSchema.optional(),
+      dependencies: z.array(checkpointSchema).optional(),
       handoffSummary: z.string().optional(),
     }),
   }),
@@ -117,7 +119,15 @@ export const roadmapSchema = z.object({
     title: z.string().trim().min(1).max(160),
     description: z.string().trim().min(1).max(6_000),
     capability: z.string().trim().min(1).max(80),
+    dependsOn: z.array(z.number().int().nonnegative()).optional(),
   })).min(1).max(20),
+}).superRefine(({ tasks }, context) => {
+  for (const [index, task] of tasks.entries()) {
+    const dependencies = task.dependsOn ?? [];
+    if (new Set(dependencies).size !== dependencies.length || dependencies.some((dependency) => dependency >= index)) {
+      context.addIssue({ code: "custom", path: ["tasks", index, "dependsOn"], message: "Dependencies must reference distinct earlier tasks" });
+    }
+  }
 });
 
 export type Roadmap = z.infer<typeof roadmapSchema>;

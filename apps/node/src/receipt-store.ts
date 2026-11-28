@@ -4,7 +4,8 @@ import { dirname } from "node:path";
 import type { ServerMessage } from "@agent-room/protocol";
 
 type Assignment = Extract<ServerMessage, { type: "task.assigned" }>;
-type ReceiptState = { assignments: Assignment[] };
+type Submission = { commit: string; summary: string };
+type ReceiptState = { assignments: Assignment[]; submissions?: Record<string, Submission> };
 
 export class ReceiptStore {
   private state: ReceiptState = { assignments: [] };
@@ -20,20 +21,35 @@ export class ReceiptStore {
     }
   }
 
-  async record(assignment: Assignment) {
-    if (this.state.assignments.some((candidate) => candidate.commandId === assignment.commandId)) {
-      await this.persistence;
-      return;
-    }
-    this.state.assignments.push(assignment);
+  record(assignment: Assignment) {
+    return this.update((state) => {
+      if (state.assignments.some((candidate) => candidate.commandId === assignment.commandId)) return;
+      return { ...state, assignments: [...state.assignments, assignment] };
+    });
+  }
+
+  get(commandId: string) {
+    return this.state.submissions?.[commandId];
+  }
+
+  save(commandId: string, submission: Submission) {
+    return this.update((state) => ({
+      ...state, submissions: { ...state.submissions, [commandId]: submission },
+    }));
+  }
+
+  private update(change: (state: ReceiptState) => ReceiptState | undefined) {
     const write = this.persistence.then(async () => {
+      const next = change(this.state);
+      if (!next) return;
       await mkdir(dirname(this.filePath), { recursive: true });
       const temporaryPath = `${this.filePath}.${randomUUID()}.tmp`;
-      await writeFile(temporaryPath, JSON.stringify(this.state, null, 2), { flush: true });
+      await writeFile(temporaryPath, JSON.stringify(next, null, 2), { flush: true, mode: 0o600 });
       await rename(temporaryPath, this.filePath);
+      this.state = next;
     });
     this.persistence = write.catch(() => undefined);
-    await write;
+    return write;
   }
 
   receipts() {

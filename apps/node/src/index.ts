@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import { constants } from "node:fs";
+import { availableParallelism } from "node:os";
 import { isAbsolute } from "node:path";
 import WebSocket from "ws";
-import { localMachineId, serverMessageSchema } from "@agent-room/protocol";
+import { checkCodex } from "@agent-room/protocol/codex";
+import { localMachineId, serverMessageSchema, workerReadinessProof } from "@agent-room/protocol";
 import { git, probeWorker, roomClient, runAssignment, type Assignment } from "./workflow.js";
 import { ReceiptStore } from "./receipt-store.js";
 
@@ -17,14 +19,35 @@ const receipts = new ReceiptStore(process.env.AGENT_ROOM_INBOX ?? `data/inbox-${
 await receipts.load();
 
 const adapter = process.env.AGENT_ROOM_WORKER;
+const configuredSlots = Number(process.env.AGENT_ROOM_DEVICE_SLOTS ?? "1");
+const slots = Number.isSafeInteger(configuredSlots) && configuredSlots > 0
+  ? Math.min(configuredSlots, availableParallelism()) : 1;
+let workerEnabled = Boolean(adapter);
 const request = roomClient(config.server, config.roomId, config.deviceToken, config.deviceId);
 const scheduled = new Set<string>();
-let queue = Promise.resolve();
+const running = new Set<Promise<void>>();
+const queue: Assignment[] = [];
+
+function drain() {
+  while (running.size < slots) {
+    const assignment = queue.shift();
+    if (!assignment) return;
+    const job = runAssignment(assignment, adapter, request, receipts).catch((error) => {
+      scheduled.delete(assignment.commandId);
+      console.error(error);
+    }).finally(() => {
+      running.delete(job);
+      drain();
+    });
+    running.add(job);
+  }
+}
 
 function schedule(assignment: Assignment) {
-  if (!adapter || scheduled.has(assignment.commandId)) return;
+  if (!workerEnabled || scheduled.has(assignment.commandId)) return;
   scheduled.add(assignment.commandId);
-  queue = queue.then(() => runAssignment(assignment, adapter, request)).catch(console.error);
+  queue.push(assignment);
+  drain();
 }
 
 async function recover() {
@@ -39,15 +62,22 @@ async function recover() {
 let retry = 1_000;
 let heartbeat: NodeJS.Timeout | undefined;
 
+function launchError(error: unknown) {
+  const message = error instanceof Error ? error.message : "The connector could not start";
+  console.error("Connector not ready:", message);
+  if (process.connected) process.send?.({ type: "agent-room.start-error", message });
+}
+
 async function connect() {
   let machineId: string | undefined;
   try {
     const room = await request() as { lobby?: boolean; repository?: string };
     if (room.lobby) {
-      if (!room.repository || !adapter || !isAbsolute(adapter)) {
-        throw new Error("Set AGENT_ROOM_WORKER to the absolute path of your local agent executable");
+      if (!room.repository) throw new Error("The room has no shared repository URL");
+      if (adapter) {
+        if (!isAbsolute(adapter)) throw new Error("AGENT_ROOM_WORKER must be an absolute executable path");
+        await access(adapter, constants.X_OK);
       }
-      await access(adapter, constants.X_OK);
       const refs = await git(process.cwd(), "ls-remote", "--exit-code", "--", room.repository, "HEAD");
       if (!refs) throw new Error("The shared repository needs an initial commit");
       try {
@@ -57,9 +87,10 @@ async function connect() {
         throw new Error("Git push preflight failed. Check write access and your Git credentials for the shared repository.", { cause: error });
       }
       machineId = await localMachineId();
+      workerEnabled = true;
     }
   } catch (error) {
-    console.error("Connector not ready:", error instanceof Error ? error.message : error);
+    launchError(error);
     if (error instanceof Error && error.cause instanceof Error) console.error(error.cause.message);
     scheduleReconnect();
     return;
@@ -69,7 +100,7 @@ async function connect() {
   const socket = new WebSocket(url);
 
   socket.on("open", () => {
-    socket.send(JSON.stringify({ type: "device.hello", roomId: config.roomId, deviceId: config.deviceId, deviceToken: config.deviceToken, machineId }));
+    socket.send(JSON.stringify({ type: "device.hello", roomId: config.roomId, deviceId: config.deviceId, deviceToken: config.deviceToken, machineId, slots }));
   });
 
   socket.on("message", async (raw) => {
@@ -78,15 +109,15 @@ async function connect() {
       if (!parsed.success) return console.error("Received an invalid server message");
       const message = parsed.data;
       if (message.type === "worker.challenge") {
-        if (!adapter || !machineId) {
+        if (!machineId) {
           socket.close();
           return;
         }
         try {
-          const proof = await probeWorker(adapter, message.nonce);
+          const proof = adapter ? await probeWorker(adapter, message.nonce) : await checkCodex().then(() => workerReadinessProof(message.nonce));
           if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "worker.readiness", proof }));
         } catch (error) {
-          console.error("Connector not ready:", error instanceof Error ? error.message : error);
+          launchError(error);
           socket.close();
         }
         return;
@@ -96,12 +127,17 @@ async function connect() {
           if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "device.heartbeat", at: new Date().toISOString() }));
         }, 10_000);
         retry = 1_000;
+        if (process.connected) process.send?.({ type: "agent-room.ready" });
         console.log(`Connected to room ${message.roomId}`);
-        if (adapter) await recover();
+        if (workerEnabled) await recover();
       }
       if (message.type === "error") {
-        console.error(`${message.code}: ${message.message}`);
-        if (["host_machine", "machine_registered", "agent_already_running", "worker_required", "invalid_worker_proof"].includes(message.code)) socket.close();
+        if (["host_machine", "machine_registered", "agent_already_running", "worker_required", "invalid_worker_proof", "unauthorized_device"].includes(message.code)) {
+          launchError(new Error(message.message));
+          socket.close();
+        } else {
+          console.error(`${message.code}: ${message.message}`);
+        }
       }
       if (message.type === "task.assigned") {
         await receipts.record(message);

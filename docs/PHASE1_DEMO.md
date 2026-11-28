@@ -106,3 +106,11 @@ challenge and Git push dry run against a temporary repository. The dry run
 created zero remote branches. After one connector stopped, its browser stayed
 in the call with chat disabled. Restarting the connector restored chat after
 it answered a fresh challenge.
+
+A follow-up Chrome run used the host's quick setup command and approved two
+contributor connectors through the loopback confirmation page. Simulated
+Codex executions completed independent tasks on distinct worktrees and
+branches. One submission failed a fixture test, was revised, and passed.
+The default branch changed only after the host authorized that exact commit.
+The run used a temporary Git remote. The integration suite also covers
+host loopback setup, contributor terminal setup, and disconnect reassignment.

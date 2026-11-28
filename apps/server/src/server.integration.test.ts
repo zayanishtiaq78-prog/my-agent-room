@@ -1,5 +1,7 @@
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { createServer } from "node:net";
+import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { createServer } from "node:http";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -309,22 +311,39 @@ it("opens a team call only for the host after every joined computer connects one
   const machineFile = join(directory, "machine-id");
   await writeFile(machineFile, hostMachineId);
   vi.stubEnv("AGENT_ROOM_MACHINE_ID_FILE", machineFile);
-  const model = createServer((request, response) => {
-    response.writeHead(request.method === "POST" && request.url === "/api/show" ? 200 : 404);
-    response.end("{}");
-  });
-  await new Promise<void>((resolve) => model.listen(0, "127.0.0.1", resolve));
-  const modelAddress = model.address();
-  if (!modelAddress || typeof modelAddress === "string") throw new Error("Expected model port");
-  vi.stubEnv("AGENT_ROOM_OLLAMA_URL", `http://127.0.0.1:${modelAddress.port}`);
-  const app = await buildApp(join(directory, "state.json"), { logger: false });
+  const repository = "https://git.example.test/notes.git";
+  const localRepo = join(directory, "repo");
+  execFileSync("git", ["init", "-q", "-b", "main", localRepo]);
+  execFileSync("git", ["-C", localRepo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-qm", "seed"]);
+  vi.stubEnv("GIT_CONFIG_COUNT", "2");
+  vi.stubEnv("GIT_CONFIG_KEY_0", `url.file://${localRepo}.insteadOf`);
+  vi.stubEnv("GIT_CONFIG_VALUE_0", repository);
+  vi.stubEnv("GIT_CONFIG_KEY_1", "protocol.file.allow");
+  vi.stubEnv("GIT_CONFIG_VALUE_1", "always");
+  const fixture = join(directory, "codex");
+  await writeFile(fixture, `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args.join(" ") === "login status") process.exit(0);
+if (!args.includes("exec") || !args.includes("read-only") || !args.includes("--output-schema")) process.exit(1);
+fs.readFileSync(0, "utf8");
+fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], JSON.stringify({
+  specification: "Build notes", architecture: "A notes service",
+  tasks: [
+    { title: "Implement notes", description: "Add a notes endpoint", capability: "general", dependsOn: [] },
+    { title: "Document notes", description: "Document the endpoint", capability: "general", dependsOn: [0] },
+  ],
+}));
+`, { mode: 0o700 });
+  vi.stubEnv("AGENT_ROOM_CODEX_BIN", fixture);
+  const app = await buildApp(join(directory, "state.json"), { logger: false }, 20);
   const address = await app.listen({ host: "127.0.0.1", port: 0 });
   const sockets: WebSocket[] = [];
   try {
     const payload = { lobby: true, goal: "Build notes", ownerName: "Host" };
     expect((await app.inject({ method: "POST", url: "/api/rooms", payload })).statusCode).toBe(400);
     const room = (await app.inject({
-      method: "POST", url: "/api/rooms", payload: { ...payload, repository: "https://example.com/notes.git" },
+      method: "POST", url: "/api/rooms", payload: { ...payload, repository },
     })).json();
     const url = `/api/rooms/${room.roomId}`;
     const owner = { authorization: `Bearer ${room.adminToken}` };
@@ -339,7 +358,9 @@ it("opens a team call only for the host after every joined computer connects one
     const start = () => post("/start");
     expect((await start()).json().error).toBe("agents_not_ready");
     expect((await post("/roadmap", { prompt: "Build notes" })).json().error).toBe("call_not_started");
-    expect((await register("Too many agents", 2)).json().error).toBe("one_agent_per_device");
+    expect((await register("Multi-agent computer", 21)).statusCode).toBe(201);
+    const extra = (await app.inject({ url, headers: owner })).json().devices[0];
+    expect((await post(`/devices/${extra.id}/remove`)).statusCode).toBe(200);
 
     const first = (await register("Rae")).json();
     const second = (await register("Lee")).json();
@@ -374,22 +395,25 @@ it("opens a team call only for the host after every joined computer connects one
     await firstConnection.inbox.waitFor("room.welcome");
     const duplicateInstallation = await begin(second, firstMachineId);
     await prove(duplicateInstallation);
-    expect(await duplicateInstallation.inbox.waitFor("error")).toMatchObject({ code: "machine_registered" });
+    await duplicateInstallation.inbox.waitFor("room.welcome");
+    const firstOtherMachine = await begin(second, randomUUID());
+    await prove(firstOtherMachine);
+    expect(await firstOtherMachine.inbox.waitFor("error")).toMatchObject({ code: "agent_already_running" });
     const replay = await begin(second, randomUUID());
     await prove(replay, firstProof);
     expect(await replay.inbox.waitFor("error")).toMatchObject({ code: "invalid_worker_proof" });
     expect((await start()).json().error).toBe("agents_not_ready");
 
-    const secondConnection = await begin(second, randomUUID());
-    await prove(secondConnection);
-    await secondConnection.inbox.waitFor("room.welcome");
     const thirdConnection = await begin(third, randomUUID());
     await prove(thirdConnection);
     await thirdConnection.inbox.waitFor("room.welcome");
     expect((await post("/start", {}, { authorization: `Bearer ${first.deviceToken}` })).statusCode).toBe(401);
-    vi.stubEnv("AGENT_ROOM_OLLAMA_URL", "");
-    expect((await start()).json().error).toBe("host_model_required");
-    vi.stubEnv("AGENT_ROOM_OLLAMA_URL", `http://127.0.0.1:${modelAddress.port}`);
+    expect((await start()).json().error).toBe("main_agent_not_ready");
+    const instance = randomUUID();
+    const main = { instance, machineId: hostMachineId, action: "ready" };
+    expect((await post("/main-agent", main, { authorization: `Bearer ${first.deviceToken}` })).statusCode).toBe(401);
+    expect((await post("/main-agent", main)).statusCode).toBe(200);
+    expect((await post("/main-agent", { ...main, instance: randomUUID() })).json().error).toBe("main_agent_running");
     expect((await start()).statusCode).toBe(200);
     const snapshot = (await app.inject({ url, headers: owner })).json();
     expect(snapshot.callStartedAt).toBeTruthy();
@@ -411,10 +435,134 @@ it("opens a team call only for the host after every joined computer connects one
     await prove(reconnected);
     await reconnected.inbox.waitFor("room.welcome");
     expect((await post("/chat", { text: "I’m back" }, firstHeaders)).statusCode).toBe(200);
+    expect((await post("/roadmap", { prompt: "Build notes" })).json().tasks).toMatchObject([{ title: "Implement notes" }, { title: "Document notes", dependsOn: [0] }]);
+    expect((await post("/execution", { action: "approve" })).statusCode).toBe(200);
+    const originalTask = await reconnected.inbox.waitFor("task.assigned");
+    if (originalTask.type !== "task.assigned") throw new Error("Expected a Codex-planned assignment");
+    reconnected.socket.close();
+    const reassigned = await thirdConnection.inbox.waitFor("task.assigned");
+    expect(reassigned).toMatchObject({
+      type: "task.assigned", task: { id: originalTask.task.id, targetDeviceId: third.deviceId },
+    });
+    if (reassigned.type !== "task.assigned") throw new Error("Expected replacement assignment");
+    expect(reassigned.commandId).not.toBe(originalTask.commandId);
+    expect(reassigned.task.branch).not.toBe(originalTask.task.branch);
+    const beforeReview = (await app.inject({ url, headers: owner })).json();
+    expect(beforeReview.tasks).toHaveLength(1);
+    const secondHeaders = { authorization: `Bearer ${third.deviceToken}`, "x-agent-device": third.deviceId };
+    const commit = "a".repeat(40);
+    const taskPath = `/tasks/${originalTask.task.id}`;
+    expect((await post(taskPath + "/progress", { status: "review", commandId: reassigned.commandId, summary: "Ready", commit }, secondHeaders)).statusCode).toBe(200);
+    expect((await post(taskPath + "/merge", { action: "authorize", commit })).statusCode).toBe(400);
+    expect((await post(taskPath + "/review", { decision: "approve", commit, feedback: "Tests passed" })).statusCode).toBe(200);
+    const afterReview = (await app.inject({ url, headers: owner })).json();
+    const dependent = afterReview.tasks[1];
+    expect(dependent.dependencies).toEqual([{ branch: reassigned.task.branch, commit }]);
+    expect((await post(`/tasks/${dependent.id}/cancel`)).statusCode).toBe(200);
+    expect((await app.inject({ url, headers: owner })).json().tasks[1].status).toBe("cancelled");
+    expect((await post(taskPath + "/merge", { action: "authorize", commit }, secondHeaders)).statusCode).toBe(401);
+    expect((await post(taskPath + "/merge", { action: "authorize", commit })).statusCode).toBe(200);
+    expect((await post(taskPath + "/merge", { action: "complete", commit, instance: randomUUID() })).statusCode).toBe(401);
+    expect((await post(taskPath + "/merge", { action: "complete", commit, instance })).statusCode).toBe(200);
+    expect((await post(`/tasks/${originalTask.task.id}/progress`, {
+      status: "coding", summary: "Stale", commandId: originalTask.commandId,
+    }, firstHeaders)).statusCode).toBe(401);
   } finally {
     for (const socket of sockets) socket.close();
     await app.close();
-    await new Promise<void>((resolve) => model.close(() => resolve()));
     vi.unstubAllEnvs();
   }
 });
+
+it("starts the main agent through loopback approval and a contributor through quick terminal setup", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "agent-room-setup-"));
+  const hostFile = join(directory, "host-machine");
+  const contributorFile = join(directory, "contributor-machine");
+  await Promise.all([writeFile(hostFile, randomUUID()), writeFile(contributorFile, randomUUID())]);
+  vi.stubEnv("AGENT_ROOM_MACHINE_ID_FILE", hostFile);
+  const repository = "https://git.example.test/setup.git";
+  const localRepo = join(directory, "repo");
+  execFileSync("git", ["init", "-q", "-b", "main", localRepo]);
+  execFileSync("git", ["-C", localRepo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-qm", "seed"]);
+  const fixture = join(directory, "codex");
+  await writeFile(fixture, `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args.join(" ") === "login status") process.exit(0);
+if (!args.includes("exec")) process.exit(1);
+fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], "READY");
+`, { mode: 0o700 });
+
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const binding = probe.address();
+  if (!binding || typeof binding === "string") throw new Error("Expected loopback port");
+  const loopback = `http://127.0.0.1:${binding.port}`;
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  const app = await buildApp(join(directory, "state.json"), { logger: false });
+  const origin = await app.listen({ host: "127.0.0.1", port: 0 });
+  const children: Array<{ child: ChildProcess; done: Promise<unknown> }> = [];
+  let logs = "";
+  const launcher = fileURLToPath(new URL("../../node/bin/agent-room-connector.mjs", import.meta.url));
+  const launch = (args: string[], machineFile: string) => {
+    const child = spawn(process.execPath, [launcher, ...args], {
+      env: {
+        ...process.env, AGENT_ROOM_CODEX_BIN: fixture, AGENT_ROOM_WORKER: "", AGENT_ROOM_REVIEWER: "",
+        AGENT_ROOM_MACHINE_ID_FILE: machineFile, AGENT_ROOM_CONNECTOR_PORT: String(binding.port),
+        AGENT_ROOM_CONNECTOR_STATE_DIR: directory,
+        GIT_CONFIG_COUNT: "2", GIT_CONFIG_KEY_0: `url.file://${localRepo}.insteadOf`, GIT_CONFIG_VALUE_0: repository,
+        GIT_CONFIG_KEY_1: "protocol.file.allow", GIT_CONFIG_VALUE_1: "always",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stdout?.on("data", (chunk) => { logs += chunk; });
+    child.stderr?.on("data", (chunk) => { logs += chunk; });
+    children.push({ child, done: new Promise((resolve) => child.once("close", resolve)) });
+  };
+  try {
+    const room = (await app.inject({
+      method: "POST", url: "/api/rooms", payload: { ownerName: "Host", goal: "Build", repository, lobby: true },
+    })).json();
+    const url = `/api/rooms/${room.roomId}`;
+    const owner = { authorization: `Bearer ${room.adminToken}` };
+    const snapshot = async () => (await app.inject({ url, headers: owner })).json();
+    const issue = async (headers: Record<string, string>) => {
+      const response = await app.inject({ method: "POST", url: url + "/setup", payload: {}, headers });
+      expect(response.statusCode).toBe(200);
+      return response.json().ticket;
+    };
+    launch([], hostFile);
+    await vi.waitFor(async () => expect((await fetch(loopback)).status).toBe(200), { timeout: 5000 });
+    const ownerTicket = await issue(owner);
+    const approve = (requestOrigin: string) => fetch(loopback + "/launch", {
+      method: "POST", headers: { origin: requestOrigin, "content-type": "application/json" },
+      body: JSON.stringify({ server: origin, ticket: ownerTicket }),
+    });
+    expect((await approve(origin)).status).toBe(403);
+    expect((await snapshot()).mainAgentReady).toBe(false);
+    const accepted = await approve(loopback);
+    if (accepted.status !== 204) throw new Error((await accepted.text()) + "\n" + logs);
+    expect((await snapshot()).mainAgentReady).toBe(true);
+    expect((await app.inject({ method: "POST", url: "/api/setup/redeem", payload: { ticket: ownerTicket } })).statusCode).toBe(401);
+
+    const contributor = (await app.inject({
+      method: "POST", url: url + "/devices", payload: {
+        joinCode: room.joinCode, ownerName: "Contributor", name: "Code agent",
+        sessions: [{ id: "agent", name: "Code agent", role: "Contributor", runtime: "codex" }],
+      },
+    })).json();
+    const ticket = await issue({ authorization: `Bearer ${contributor.deviceToken}`, "x-agent-device": contributor.deviceId });
+    launch([origin, ticket], contributorFile);
+    await vi.waitFor(async () => {
+      expect((await snapshot()).devices[0].workerReady, logs).toBe(true);
+    }, { timeout: 8000 });
+    expect((await app.inject({ method: "POST", url: url + "/start", headers: owner, payload: {} })).statusCode).toBe(200);
+    expect(logs).not.toContain(room.adminToken);
+    expect(logs).not.toContain(contributor.deviceToken);
+  } finally {
+    for (const { child } of children) child.kill();
+    await Promise.all(children.map(({ done }) => done));
+    await app.close();
+    vi.unstubAllEnvs();
+  }
+}, 20_000);

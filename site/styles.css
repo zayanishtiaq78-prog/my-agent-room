@@ -83,3 +83,5 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 800px) { .landing { grid-template-columns: 1fr; min-height: auto; } }
 #chat-controls { min-width: 0; margin: 0; padding: 0; border: 0; }
 .call-readonly { padding: .75rem 1.2rem; color: var(--muted); border-bottom: 1px solid var(--line); }
+.agent-pages { justify-content: center; align-items: center; margin-bottom: 1rem; }
+.agent-activity { margin-top: .25rem; overflow-wrap: anywhere; }

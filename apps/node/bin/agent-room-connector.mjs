@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { checkCodex } from "@agent-room/protocol/codex";
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
@@ -7,21 +8,12 @@ import { isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 
-const host = "127.0.0.1:47837";
+const port = Number(process.env.AGENT_ROOM_CONNECTOR_PORT ?? 47837);
+const host = `127.0.0.1:${port}`;
 const origin = `http://${host}`;
 const packageDir = fileURLToPath(new URL("../", import.meta.url));
 const worker = process.env.AGENT_ROOM_WORKER;
-
-if (!worker || !isAbsolute(worker)) {
-  console.error("Set AGENT_ROOM_WORKER to the absolute path of your executable agent adapter.");
-  process.exit(1);
-}
-try {
-  await access(worker, constants.X_OK);
-} catch {
-  console.error("The configured agent adapter is missing or is not executable.");
-  process.exit(1);
-}
+const quick = process.argv.slice(2).filter((argument) => argument !== "--");
 
 const connections = new Map();
 const page = `<!doctype html>
@@ -29,7 +21,7 @@ const page = `<!doctype html>
 <title>Agent Room Connector</title>
 <h1>Start your local agent</h1>
 <p id="room"></p>
-<p>Your configured agent can work on assignments from this room using your local credentials.</p>
+<p>This connects your signed-in Codex to the room shown below. A contributor can edit and push task branches. A host can inspect and review the shared repository using local Git credentials. Approve only a room you trust.</p>
 <button id="start" disabled>Start agent</button>
 <p id="status" role="status"></p>
 <script src="/launch.js" defer></script></html>`;
@@ -41,12 +33,13 @@ const config = Object.fromEntries(params);
 const room = document.querySelector("#room");
 const start = document.querySelector("#start");
 const status = document.querySelector("#status");
-room.textContent = config.server && config.roomId
-  ? "Room " + config.roomId + " at " + config.server
+room.textContent = config.server && config.ticket
+  ? "Connect to " + config.server
   : "Open this page with Start local agent in your room.";
-start.disabled = !config.server || !config.roomId || !config.deviceId || !config.token;
+start.disabled = !config.server || !config.ticket;
 start.onclick = async () => {
   start.disabled = true;
+  status.textContent = "Checking Codex and repository access…";
   try {
     const response = await fetch("/launch", {
       method: "POST",
@@ -54,7 +47,7 @@ start.onclick = async () => {
       body: JSON.stringify(config),
     });
     if (!response.ok) throw new Error(await response.text());
-    status.textContent = "Connector launched. Return to the room to check agent readiness.";
+    status.textContent = "Codex is connected. Return to the room to join the call.";
   } catch (error) {
     status.textContent = error.message;
     start.disabled = false;
@@ -62,43 +55,90 @@ start.onclick = async () => {
 };
 `;
 
-function parseConfig(input) {
-  const { server, roomId, deviceId, token } = JSON.parse(input);
+function parseSetup({ server, ticket }) {
   const url = new URL(server);
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  const idPattern = /^[a-f0-9-]{36}$/i;
   if (server !== url.origin || (url.protocol !== "https:" && !(loopback && url.protocol === "http:"))
-      || typeof roomId !== "string" || !idPattern.test(roomId)
-      || typeof deviceId !== "string" || !idPattern.test(deviceId)
-      || typeof token !== "string" || !/^[\w-]{16,256}$/.test(token)) {
-    throw new Error("Invalid connection details. Use a local or HTTPS Agent Room URL.");
+      || typeof ticket !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) {
+    throw new Error("Invalid setup details. Copy a fresh command or open setup from your room.");
   }
-  return { server, roomId, deviceId, token };
+  return { server, ticket };
 }
 
-async function launch(config) {
-  const { server, roomId, deviceId, token } = config;
-  const key = JSON.stringify([server, roomId, deviceId]);
+async function redeem({ server, ticket }) {
+  const reply = await fetch(new URL("/api/setup/redeem", server), {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ticket }), signal: AbortSignal.timeout(10_000), redirect: "error",
+  });
+  const account = await reply.json();
+  if (!reply.ok) throw new Error(account.message ?? "Agent Room setup failed");
+  const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+  if (!idPattern.test(account.roomId) || (account.deviceId !== undefined && !idPattern.test(account.deviceId))
+      || typeof account.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(account.token)) {
+    throw new Error("The room returned invalid connection details.");
+  }
+  return { server, roomId: account.roomId, deviceId: account.deviceId, token: account.token };
+}
+
+const launches = new Map();
+
+function launch(config) {
+  const key = JSON.stringify([config.server, config.roomId, config.deviceId ?? "host"]);
+  if (launches.has(key)) return launches.get(key);
   if (connections.has(key)) return;
-  const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
+  const pending = startConnector(config, key).finally(() => launches.delete(key));
+  launches.set(key, pending);
+  return pending;
+}
+
+async function startConnector(config, key) {
+  const { server, roomId, deviceId, token } = config;
+  if (deviceId && worker) {
+    if (!isAbsolute(worker)) throw new Error("AGENT_ROOM_WORKER must be an absolute executable path.");
+    await access(worker, constants.X_OK);
+  } else {
+    await checkCodex();
+  }
+  const child = spawn(process.execPath, ["--import", "tsx", deviceId ? "src/index.ts" : "src/reviewer.ts"], {
     cwd: packageDir,
-    stdio: ["ignore", "inherit", "inherit"],
+    stdio: ["ignore", "inherit", "inherit", "ipc"],
     env: {
       ...process.env,
       AGENT_ROOM_SERVER: server,
       AGENT_ROOM_ID: roomId,
-      AGENT_ROOM_DEVICE_ID: deviceId,
-      AGENT_ROOM_DEVICE_TOKEN: token,
-      AGENT_ROOM_INBOX: join(homedir(), ".agent-room", roomId, `inbox-${deviceId}.json`),
+      ...(deviceId ? {
+        AGENT_ROOM_DEVICE_ID: deviceId, AGENT_ROOM_DEVICE_TOKEN: token,
+        AGENT_ROOM_INBOX: join(process.env.AGENT_ROOM_CONNECTOR_STATE_DIR ?? join(homedir(), ".agent-room"), roomId, `inbox-${deviceId}.json`),
+      } : { AGENT_ROOM_OWNER_TOKEN: token }),
     },
   });
   connections.set(key, child);
   child.once("exit", () => connections.delete(key));
   child.once("error", () => connections.delete(key));
-  await new Promise((resolve, reject) => {
-    child.once("spawn", resolve);
-    child.once("error", reject);
-  });
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => finish(new Error("Timed out waiting for Codex and Git checks. See the connector terminal.")), 60_000);
+      const onMessage = (message) => {
+        if (message?.type === "agent-room.ready") finish();
+        if (message?.type === "agent-room.start-error") finish(new Error(message.message));
+      };
+      const onExit = () => finish(new Error("The connector stopped before it became ready. Check its terminal."));
+      function finish(error) {
+        clearTimeout(timer);
+        child.off("message", onMessage);
+        child.off("exit", onExit);
+        child.off("error", finish);
+        if (error) reject(error);
+        else resolve();
+      }
+      child.on("message", onMessage);
+      child.once("exit", onExit);
+      child.once("error", finish);
+    });
+  } catch (error) {
+    child.kill();
+    throw error;
+  }
 }
 
 const service = createServer(async (request, response) => {
@@ -128,7 +168,7 @@ const service = createServer(async (request, response) => {
           return;
         }
       }
-      await launch(parseConfig(body));
+      await launch(await redeem(parseSetup(JSON.parse(body))));
       response.writeHead(204).end();
     } catch (error) {
       response.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }).end(
@@ -144,7 +184,18 @@ service.on("error", (error) => {
   console.error(`Could not start the local connector: ${error.message}`);
   process.exitCode = 1;
 });
-service.listen(47837, "127.0.0.1", () => console.log(`Agent Room connector listening at ${origin}`));
+if (quick.length) {
+  try {
+    if (quick.length !== 2) throw new Error("Usage: pnpm connector <room origin> <setup ticket>");
+    await launch(await redeem(parseSetup({ server: quick[0], ticket: quick[1] })));
+    console.log("Codex is connected to Agent Room. Keep this terminal open.");
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+} else {
+  service.listen(port, "127.0.0.1", () => console.log(`Agent Room connector listening at ${origin}`));
+}
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
