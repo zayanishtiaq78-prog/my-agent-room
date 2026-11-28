@@ -85,3 +85,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .call-readonly { padding: .75rem 1.2rem; color: var(--muted); border-bottom: 1px solid var(--line); }
 .agent-pages { justify-content: center; align-items: center; margin-bottom: 1rem; }
 .agent-activity { margin-top: .25rem; overflow-wrap: anywhere; }
+.setup-steps { display: grid; gap: .6rem; padding-left: 1.4rem; }
+#helper-downloads, #desktop-status { margin: .75rem 0; }
+#helper-downloads { flex-wrap: wrap; }
+.setup-launch { display: inline-block; padding: .55rem .9rem; border-radius: .65rem; text-decoration: none; }

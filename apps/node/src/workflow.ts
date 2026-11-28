@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -34,10 +34,14 @@ export function roomClient(server: string, roomId: string, token: string, device
   };
 }
 
-function repositoryUrl(repository: string) {
+export function repositoryUrl(repository: string) {
   const remote = new URL(repository);
   if (remote.protocol !== "https:" || remote.username || remote.password || remote.search || remote.hash) {
     throw new Error("Expected a credential-free HTTPS Git URL");
+  }
+  const approved = process.env.AGENT_ROOM_APPROVED_REPOSITORY;
+  if (approved && remote.href !== new URL(approved).href) {
+    throw new Error("This repository differs from the one approved in the desktop helper");
   }
   return remote.href;
 }
@@ -56,23 +60,28 @@ export async function git(directory: string, ...args: string[]) {
   return stdout.trim();
 }
 
-export async function checkRepository(repository: string, write: boolean, cwd = process.cwd()) {
+export async function checkRepository(repository: string, write: boolean, cwd = process.cwd(), env: NodeJS.ProcessEnv = environment) {
   const remote = repositoryUrl(repository);
   const command = (...args: string[]) => execute("git", args, {
-    cwd, env: { ...environment, GIT_TERMINAL_PROMPT: "0" }, timeout: 15_000,
+    cwd, env: { ...env, GIT_TERMINAL_PROMPT: "0" }, timeout: 15_000,
   });
   try {
     await command("ls-remote", "--exit-code", "--", remote, "HEAD");
   } catch {
     throw new Error("Git read preflight failed. Check repository access and ensure it has an initial commit.");
   }
-  if (write) {
-    try {
-      await command("push", "--dry-run", "--no-verify", "--porcelain", "--",
-        remote, `HEAD:refs/heads/agent-room/preflight/${randomUUID()}`);
-    } catch {
-      throw new Error("Git push preflight failed. Check write access and your Git credentials for the shared repository.");
-    }
+  if (!write) return;
+  const scratch = await mkdtemp(join(tmpdir(), "agent-room-preflight-"));
+  try {
+    await command("-C", scratch, "init", "--quiet", "--template=");
+    await command("-C", scratch, "-c", "user.name=Agent Room", "-c", "user.email=preflight@agent-room.invalid",
+      "-c", `core.hooksPath=${scratch}`, "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "Check push access");
+    await command("-C", scratch, "push", "--dry-run", "--no-verify", "--porcelain", "--",
+      remote, `HEAD:refs/heads/agent-room/preflight/${randomUUID()}`);
+  } catch {
+    throw new Error("Git push preflight failed. Check write access and your Git credentials for the shared repository.");
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
   }
 }
 

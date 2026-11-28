@@ -5,12 +5,13 @@ import { tmpdir } from "node:os";
 import { z } from "zod";
 import { runCodex } from "@agent-room/protocol/codex";
 import { roadmapSchema, type Roadmap } from "@agent-room/protocol";
+import { repositoryUrl } from "./workflow.js";
 
 export async function planProject(prompt: string, repository: string): Promise<Roadmap> {
   const workspace = await mkdtemp(`${tmpdir()}/agent-room-plan-`);
   try {
     try {
-      await promisify(execFile)("git", ["clone", "--depth", "1", "--", repository, "."], {
+      await promisify(execFile)("git", ["clone", "--depth", "1", "--", repositoryUrl(repository), "."], {
         cwd: workspace, timeout: 40_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
       });
     } catch {

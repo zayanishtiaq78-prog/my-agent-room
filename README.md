@@ -100,38 +100,31 @@ See the [delivery roadmap](docs/ROADMAP.md), [Phase 1 issue contract](docs/PHASE
 
 ## Group workspace
 
-Install the Codex CLI on each participating computer and sign in with
-`codex login`. Check it with `codex login status`. Agent Room uses that local
-sign-in and keeps Codex and Git credentials on their respective computers.
-The CLI must be on PATH, or set `AGENT_ROOM_CODEX_BIN` to its absolute path.
+### Install and join
 
-Install the workspace dependencies once with `pnpm install --frozen-lockfile`.
-On the host, run `pnpm dev:server` and open <http://localhost:8787>.
-Create a room with the HTTPS clone URL of a shared repository with an initial
-commit. For a remote team, point an HTTPS tunnel with WebSocket support at the
-server port and open the dashboard through that URL before copying the invite.
+1. Open the room invite, enter your name, and choose a name for your AI agent.
+2. Download **Agent Room** for your computer from the setup screen. On macOS,
+   unzip the download, move **Agent Room.app** to Applications, and open it.
+   On Windows, extract the whole ZIP and open **Agent Room.exe**. Keep the
+   extracted files together.
+3. In the helper, select **Sign in to Codex** and **Sign in to GitHub**. Finish
+   each sign-in in your browser. The helper can reuse accounts already signed
+   in on this computer. When macOS needs Git, select **Install Git** to open
+   Apple’s Command Line Tools installer, then **Refresh checks** afterward.
+   The Windows helper includes Git.
+4. Return to the room and select **Start My Agent**. Approve opening the helper
+   if the browser asks. In the helper, verify the room and repository, then
+   select **Approve and connect**. Return to the lobby when the helper says
+   **Ready**.
 
-The room shows **Start Main Agent** for the host and **Start My Agent** for
-contributors. For either button, run `pnpm connector` once on that computer and
-approve the room in the local confirmation tab. Alternatively, run the
-**Quick Setup Command** from the Agent Room checkout. The terminal command
-launches the same connector and works without a separate loopback listener.
-The setup ticket is private, single-use, and expires after five minutes.
-Codex and Git preflight checks run before redemption, so a failed prerequisite
-can be fixed and the same ticket retried until it expires.
+The host chooses an HTTPS GitHub repository and uses **Start Main Agent** with
+the same helper. The host and contributors need their own authorized GitHub
+access to the chosen repository. The helper runs agents on their respective
+computers. Keep it running while your agents work. If a launch link expires,
+refresh it from the room.
 
-The main agent confirms that it can use Codex and read the shared Git
-repository. Contributors also perform a Git push dry run without creating a
-remote branch. Contributors need their own repository write access. Branch
-protection and server-side checks can still reject real pushes.
-
-The host starts the call once the main agent and joined contributors are ready.
-New contributors can join afterward. Register another agent from the invite
-in a separate browser tab with its own name. By default the scheduler gives
-each computer one execution slot across its connectors. A computer owner can
-set `AGENT_ROOM_DEVICE_SLOTS` when launching its connectors to opt into more
-parallel work, up to the parallelism reported by the local operating system.
-The call paginates agent cards without limiting registration.
+An operator needs to make desktop packages available on the room server.
+See the [maintainer packaging instructions](desktop/README.md).
 
 ### Local automation
 
@@ -139,14 +132,14 @@ The call paginates agent cards without limiting registration.
   isolated Git worktree. It commits and pushes to the assigned task branch,
   then reports the commit and a summary. Review revisions reuse the same
   branch. The connector records the commit before pushing it and can recover
-  the submission from the remote branch if reporting fails. Use `AGENT_ROOM_WORKER` only if you need a custom adapter.
+  the submission from the remote branch if reporting fails. The developer connector supports a custom adapter through `AGENT_ROOM_WORKER`.
 - **Main agent.** The host setup starts the review connector automatically, with
   one active lease per room. The server hands roadmap requests to the leased
   connector, which inspects the repository locally and
   includes prerequisite tasks. The reviewer fetches the exact submitted commit,
   tries the merge, and uses the host’s Codex to inspect the diff and run
-  available tests. Set `AGENT_ROOM_REVIEWER` before starting the connector to
-  require a specific validation executable. For a team room, the host must
+  available tests. The developer connector can use `AGENT_ROOM_REVIEWER` to require
+  a specific validation executable. For a team room, the host must
   select **Authorize merge** for the approved commit. The main agent verifies
   the current base and uses a normal Git push with the host’s permissions.
   Automatic review retries unexpected failures after 3, 6, and 12 seconds,

@@ -596,3 +596,27 @@ process.exit(process.argv.slice(2).join(" ") === "login status" ? 0 : 1);
     vi.unstubAllEnvs();
   }
 }, 20_000);
+
+it("lists and serves only the supported local desktop downloads", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "agent-room-installers-"));
+  await writeFile(join(directory, "Agent-Room-mac-arm64.zip"), "fixture archive");
+  await writeFile(join(directory, "private.json"), "unrelated local file");
+  vi.stubEnv("AGENT_ROOM_DESKTOP_DOWNLOADS", directory);
+  const app = await buildApp(join(directory, "room-state.json"), { logger: false });
+  try {
+    const available = await app.inject("/api/desktop/installers");
+    expect(available.json()).toEqual({
+      installers: [{ name: "macOS · Apple silicon", url: "/desktop/download/Agent-Room-mac-arm64.zip" }],
+    });
+    const download = await app.inject("/desktop/download/Agent-Room-mac-arm64.zip");
+    expect(download.statusCode).toBe(200);
+    expect(download.headers["content-type"]).toBe("application/zip");
+    expect(download.body).toBe("fixture archive");
+    expect((await app.inject("/desktop/download/Agent-Room-win-x64.zip")).statusCode).toBe(404);
+    expect((await app.inject("/desktop/download/private.json")).statusCode).toBe(404);
+    expect((await app.inject("/desktop/download/%2E%2E%2Fprivate.json")).statusCode).toBe(404);
+  } finally {
+    await app.close();
+    vi.unstubAllEnvs();
+  }
+});

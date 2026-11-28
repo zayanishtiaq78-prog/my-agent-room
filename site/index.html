@@ -39,8 +39,8 @@
       <div class="controls">
         <button id="lobby-invite" hidden>Copy invite</button>
         <button id="start-call" class="primary" hidden>Start call</button>
-        <button id="main-connector" class="primary" hidden>Start Main Agent</button>
-        <button id="lobby-connector" class="primary" hidden>Start My Agent</button>
+        <a id="main-connector" class="primary setup-launch" hidden>Start Main Agent</a>
+        <a id="lobby-connector" class="primary setup-launch" hidden>Start My Agent</a>
       </div>
     </section>
   </main>
@@ -82,7 +82,7 @@
     <div class="dialog-head"><h2 id="dialog-title">Open a workspace</h2><button id="close-room" aria-label="Close">×</button></div>
     <form id="create-room">
       <label>Your name<input name="ownerName" maxlength="80" required></label>
-      <label>Repository URL<input name="repository" type="url" required placeholder="https://github.com/team/project.git"></label>
+      <label>GitHub repository URL<input name="repository" type="url" required placeholder="https://github.com/team/project.git"></label>
       <label>Project brief<textarea name="goal" maxlength="2000" required></textarea></label>
       <button class="primary">Create room</button>
     </form>
@@ -101,19 +101,21 @@
     </form>
     <form id="join-room" hidden>
       <label>Your name<input name="ownerName" maxlength="80" required></label>
-      <label>Agent name<input name="name" maxlength="80" required></label>
+      <label>Name your AI agent<input name="name" maxlength="80" required></label>
       <label>Capabilities<input name="capabilities" value="general" placeholder="frontend, backend, testing" required></label>
       <button class="primary">Join room</button>
     </form>
     <section id="connection-details" hidden>
-      <h3>Local connector</h3>
-      <p>Sign in to Codex on this computer. For button setup, run <code>pnpm connector</code> once in your Agent Room checkout, then approve the room in the local tab.</p>
-      <button id="start-local-agent" class="primary" type="button">Start My Agent</button>
-      <h4>Quick Setup Command</h4>
-      <p>Run the command in your Agent Room checkout. The setup ticket is private, single-use, and expires in five minutes.</p>
-      <pre id="connector"></pre>
-      <button id="copy-connector" type="button">Copy setup command</button>
-      <button id="refresh-setup" type="button">Refresh setup command</button>
+      <h3>Set up your local agent</h3>
+      <ol class="setup-steps">
+        <li><strong>Install Agent Room once.</strong> Download the helper for your computer, then open it.</li>
+        <li><strong>Connect your accounts in the helper.</strong> Sign in to Codex and GitHub in your browser.</li>
+        <li><strong>Start your agent.</strong> Open the helper and approve access to this room’s repository.</li>
+      </ol>
+      <div id="helper-downloads" class="controls"></div>
+      <p id="desktop-status" role="status"></p>
+      <a id="start-local-agent" class="primary setup-launch" hidden>Start My Agent</a>
+      <button id="refresh-setup" type="button" hidden>Refresh launch link</button>
       <button id="other-room" type="button" hidden>Open another room</button>
     </section>
   </dialog>

@@ -5,13 +5,17 @@
   "scripts": {
     "build": "pnpm -r build",
     "dev:server": "pnpm --filter @agent-room/server dev",
+    "desktop:tools": "node desktop/fetch-tools.mjs",
+    "desktop:build": "node desktop/build.mjs",
     "connector": "node apps/node/bin/agent-room-connector.mjs",
     "dev:node": "pnpm --filter @agent-room/node dev",
-    "test": "pnpm -r test",
+    "test": "pnpm -r test && node --test desktop/src/setup.test.mjs",
     "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {
+    "@electron/packager": "20.3.1",
     "@types/node": "^24.10.0",
+    "esbuild": "0.28.2",
     "typescript": "^5.9.3"
   }
 }

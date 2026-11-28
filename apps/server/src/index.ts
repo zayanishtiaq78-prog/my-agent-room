@@ -1,3 +1,6 @@
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -69,6 +72,27 @@ export async function buildApp(
     return reply.code(500).send({ error: "internal_error", message: "Unexpected server error" });
   });
 
+  const installers = [
+    { name: "macOS · Apple silicon", file: "Agent-Room-mac-arm64.zip" },
+    { name: "macOS · Intel", file: "Agent-Room-mac-x64.zip" },
+    { name: "Windows · x64", file: "Agent-Room-win-x64.zip" },
+    { name: "Windows · ARM64", file: "Agent-Room-win-arm64.zip" },
+  ];
+  const downloads = process.env.AGENT_ROOM_DESKTOP_DOWNLOADS;
+  const exists = async (file: string) => !!downloads && ((await stat(join(downloads, file)).catch(() => null))?.isFile() ?? false);
+  app.get("/api/desktop/installers", async () => {
+    const available = await Promise.all(installers.map(async (item) => await exists(item.file) ? item : undefined));
+    return { installers: available.flatMap((item) => item ? [{ name: item.name, url: `/desktop/download/${item.file}` }] : []) };
+  });
+  app.get<{ Params: { file: string } }>("/desktop/download/:file", async ({ params }, reply) => {
+    if (!downloads || !installers.some(({ file }) => params.file === file) || !await exists(params.file)) {
+      return reply.code(404).send({ message: "This installer is unavailable" });
+    }
+    return reply.type("application/zip")
+      .header("Content-Disposition", `attachment; filename="${params.file}"`)
+      .send(createReadStream(join(downloads, params.file)));
+  });
+
   app.get("/health", async () => ({ ok: true }));
 
   app.post("/api/rooms", async (request, reply) => {
@@ -130,9 +154,9 @@ export async function buildApp(
 
   app.post("/api/setup/redeem", async (request, reply) => {
     const { ticket } = setupBody.parse(request.body);
-    const { roomId, deviceId, token } = readSetup(ticket);
+    const { roomId, deviceId, token, repository } = readSetup(ticket);
     setups.delete(ticket);
-    return reply.header("Cache-Control", "no-store").send({ roomId, deviceId, token });
+    return reply.header("Cache-Control", "no-store").send({ roomId, deviceId, token, repository });
   });
 
   app.post<{ Params: { roomId: string } }>("/api/rooms/:roomId/main-agent", async (request) => {

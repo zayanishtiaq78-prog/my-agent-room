@@ -163,9 +163,11 @@ checks again against the latest base. Use a single host review process per room.
 ### Team lobby
 
 The browser creates a team room with a required HTTPS Git URL. Each contributor
-registers one or more uniquely identified sessions. Button setup uses the
-loopback confirmation page. Terminal setup directly launches the same
-connector. Both run local preflight checks before redeeming short-lived tickets.
+registers one or more uniquely identified sessions. Browser setup opens the installed helper through a custom OS
+protocol link. A local confirmation screen binds the ticket to the GitHub
+repository shown to the user. The helper runs local account and Git preflight
+checks before redeeming the short-lived ticket. The developer loopback
+launcher remains available for internal testing.
 Built-in contributors execute a bounded Codex probe for each readiness challenge.
 The contributor connector checks Git read and dry-run push access.
 The server issues a one-use WebSocket challenge and only admits the device after

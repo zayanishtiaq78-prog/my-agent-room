@@ -36,7 +36,12 @@ fs.writeFileSync("feature.txt", "Test work");
     vi.stubEnv(`GIT_${type}_EMAIL`, "test@example.test");
   }
   try {
-    const { runAssignment } = await import("./workflow.js");
+    const { checkRepository, runAssignment } = await import("./workflow.js");
+    // The downloaded helper runs outside a Git checkout, even on first launch.
+    await checkRepository(repository, true, directory);
+    expect(git("--git-dir", fixture, "for-each-ref", "--format=%(refname)", "refs/heads")).toBe("refs/heads/main");
+    vi.stubEnv("AGENT_ROOM_APPROVED_REPOSITORY", repository);
+    await expect(checkRepository("https://github.com/team/other.git", false, directory)).rejects.toThrow("differs from the one approved");
     const assignment: Assignment = {
       type: "task.assigned", commandId: "cd83b1ef-9e52-4f55-af3e-57207cad4838",
       task: {

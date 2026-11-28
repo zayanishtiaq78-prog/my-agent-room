@@ -57,6 +57,7 @@ async function connect(credentials) {
   agentPage = 0;
   agentWasReady = false;
   setup = undefined;
+  for (const selector of ["#start-local-agent", "#main-connector", "#lobby-connector"]) $(selector).removeAttribute("href");
   sessionStorage.setItem(storageKey, JSON.stringify(auth));
   snapshot = data;
   render();
@@ -101,8 +102,13 @@ function render() {
   const ready = (device) => device.status === "online" && device.workerReady;
   const ownDevice = devices.find((device) => device.id === auth.deviceId);
   const localReady = host ? snapshot.mainAgentReady : Boolean(ownDevice && ready(ownDevice));
-  if (localReady && !agentWasReady && dialog.open && !$("#connection-details").hidden) dialog.close();
+  if (localReady && !agentWasReady) {
+    setup = undefined;
+    for (const selector of ["#start-local-agent", "#main-connector", "#lobby-connector"]) $(selector).removeAttribute("href");
+    if (dialog.open && !$("#connection-details").hidden) dialog.close();
+  }
   agentWasReady = localReady;
+  if (!localReady && !setupRequest && (!setup || setup.expires <= Date.now())) void prepareSetup().catch(() => undefined);
   const canEnter = snapshot.callStartedAt && (host || ownDevice?.joinedCall);
   const reconnecting = Boolean(canEnter && !host && !ready(ownDevice));
   $("#connection").textContent = reconnecting ? "Reconnecting · Read-only"
@@ -338,10 +344,30 @@ async function prepareSetup(force = false) {
   setupRequest = request(roomPath("/setup"), {}, current).then(({ ticket }) => {
     if (auth !== current) throw new Error("The active room changed");
     setup = { ticket, expires: Date.now() + 4 * 60_000 };
-    $("#connector").textContent = `pnpm connector '${location.origin}' '${ticket}'`;
+    const link = new URL("agentroom://connect");
+    link.search = new URLSearchParams({ server: location.origin, ticket });
+    for (const selector of ["#start-local-agent", "#main-connector", "#lobby-connector"]) $(selector).href = link.href;
+    $("#start-local-agent").hidden = false;
     return setup;
   }).finally(() => { setupRequest = undefined; });
   return setupRequest;
+}
+
+async function showDownloads() {
+  const links = $("#helper-downloads");
+  links.replaceChildren();
+  try {
+    const { installers } = await request("/api/desktop/installers");
+    for (const installer of installers) {
+      const link = element("a", `Download for ${installer.name}`);
+      link.href = installer.url;
+      link.download = "";
+      links.append(link);
+    }
+    if (!installers.length) links.append(element("p", "This room server has no desktop downloads. Ask your host for the helper."));
+  } catch {
+    links.append(element("p", "The installer list is unavailable. Reload the page or ask your host for the helper."));
+  }
 }
 
 function showConnector() {
@@ -351,7 +377,16 @@ function showConnector() {
   $("#connection-details").hidden = false;
   $("#other-room").hidden = Boolean(auth.deviceId);
   if (!dialog.open) dialog.showModal();
-  void act(() => prepareSetup());
+  $("#desktop-status").textContent = "Preparing a secure launch link…";
+  void showDownloads();
+  void act(async () => {
+    try {
+      await prepareSetup();
+      $("#desktop-status").textContent = "Open the helper when your browser asks, then approve the connection there.";
+    } catch (error) {
+      $("#desktop-status").textContent = error.message;
+    }
+  });
 }
 
 $("#copy-owner").addEventListener("click", () => act(async () => {
@@ -360,35 +395,25 @@ $("#copy-owner").addEventListener("click", () => act(async () => {
   notify("Owner credentials copied.");
 }));
 
-function startLocalAgent() {
-  if (!auth) return;
-  const popup = window.open("about:blank", "_blank");
-  if (!popup) {
-    notify("Allow the local confirmation tab or use the quick setup command.");
-    showConnector();
-    return;
-  }
-  popup.opener = null;
-  void act(async () => {
-    try {
-      const { ticket } = await prepareSetup(true);
-      const local = new URL("http://127.0.0.1:47837/");
-      local.hash = new URLSearchParams({ server: location.origin, ticket });
-      popup.location.replace(local.href);
-    } catch (error) {
-      popup.close();
-      throw error;
+for (const selector of ["#start-local-agent", "#main-connector", "#lobby-connector"]) {
+  $(selector).addEventListener("click", (event) => {
+    if (!setup || setup.expires <= Date.now()) {
+      event.preventDefault();
+      showConnector();
+      return;
+    }
+    if (dialog.open) {
+      $("#desktop-status").textContent = "Approve the room in the helper. If it didn’t open, install and open the application first.";
+      $("#refresh-setup").hidden = false;
+    } else {
+      notify("Approve the room in the helper. Open setup from the header if you still need to install it.");
     }
   });
 }
-
-$("#start-local-agent").addEventListener("click", startLocalAgent);
-$("#main-connector").addEventListener("click", startLocalAgent);
-$("#refresh-setup").addEventListener("click", () => act(() => prepareSetup(true)));
-$("#copy-connector").addEventListener("click", () => act(async () => {
+$("#refresh-setup").addEventListener("click", () => act(async () => {
+  $("#start-local-agent").hidden = true;
   await prepareSetup(true);
-  await navigator.clipboard.writeText($("#connector").textContent);
-  notify("Quick setup command copied.");
+  $("#desktop-status").textContent = "Launch link refreshed. Open the helper to approve the connection.";
 }));
 for (const [selector, change] of [["#agent-previous", -1], ["#agent-next", 1]]) {
   $(selector).addEventListener("click", () => { agentPage += change; render(); });
@@ -415,7 +440,6 @@ function openCreate() {
 $("#open-room").addEventListener("click", () => snapshot ? showConnector() : openCreate());
 $("#other-room").addEventListener("click", openCreate);
 $("#create-from-landing").addEventListener("click", openCreate);
-$("#lobby-connector").addEventListener("click", startLocalAgent);
 $("#join-from-landing").addEventListener("click", () => {
   $("#dialog-title").textContent = "Join with an invite";
   $("#create-room").hidden = $("#reconnect").hidden = $("#join-room").hidden = $("#connection-details").hidden = true;

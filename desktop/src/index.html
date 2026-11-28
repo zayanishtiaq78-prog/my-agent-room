@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Agent Room</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="renderer.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><div class="brand">Agent<span>Room</span></div><h1>Set up your local agent</h1></header>
+    <section aria-labelledby="accounts-title">
+      <h2 id="accounts-title">Accounts and tools</h2>
+      <div class="row"><strong>Codex</strong><span id="codex-status">Checking…</span><button data-action="codex">Sign in to Codex</button></div>
+      <div class="row"><strong>GitHub</strong><span id="github-status">Checking…</span><button data-action="github">Sign in to GitHub</button></div>
+      <div class="device" id="device-code" hidden>
+        <p>Enter this one-time code on GitHub <code id="code"></code></p>
+        <button data-action="github-browser">Open GitHub sign-in</button>
+      </div>
+      <div class="row"><strong>Git</strong><span id="git-status">Checking…</span><button data-action="git" id="install-git">Install Git</button></div>
+      <button data-action="refresh">Refresh checks</button>
+    </section>
+    <section aria-labelledby="room-title">
+      <h2 id="room-title">Room connection</h2>
+      <p id="room-state" class="accent">Waiting for a room link</p>
+      <dl id="room" hidden><dt>Room server</dt><dd id="origin"></dd><dt>Repository</dt><dd id="repository"></dd><dt>Role</dt><dd id="role"></dd></dl>
+      <button class="primary" data-action="connect" disabled>Approve and connect</button>
+    </section>
+    <p id="status" role="status"></p>
+    <footer><button data-action="quit">Quit helper</button></footer>
+  </main>
+</body>
+</html>

@@ -121,3 +121,9 @@ and the contributors submitted separate branches. After both connectors
 stopped, the call stayed visible in read-only mode. Restarting one connector
 restored chat without rejoining the lobby. A separate run confirmed the
 bounded readiness probe with the signed-in Codex CLI.
+
+The packaged Apple silicon helper was opened with a room link and local
+fixture accounts. The helper displayed the selected repository before
+approval. Approving started the bundled worker, completed Git preflight
+against a temporary repository, and changed the room’s WebSocket status to
+Ready. The Windows x64 ZIP was built and passed archive integrity checks.
