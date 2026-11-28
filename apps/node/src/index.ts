@@ -1,5 +1,6 @@
 import WebSocket from "ws";
 import { serverMessageSchema } from "@agent-room/protocol";
+import { roomClient, runAssignment, type Assignment } from "./workflow.js";
 import { ReceiptStore } from "./receipt-store.js";
 
 const config = {
@@ -10,6 +11,26 @@ const config = {
 };
 const receipts = new ReceiptStore(process.env.AGENT_ROOM_INBOX ?? `data/inbox-${config.deviceId}.json`);
 await receipts.load();
+
+const adapter = process.env.AGENT_ROOM_WORKER;
+const request = roomClient(config.server, config.roomId, config.deviceToken, config.deviceId);
+const scheduled = new Set<string>();
+let queue = Promise.resolve();
+
+function schedule(assignment: Assignment) {
+  if (!adapter || scheduled.has(assignment.commandId)) return;
+  scheduled.add(assignment.commandId);
+  queue = queue.then(() => runAssignment(assignment, adapter, request)).catch(console.error);
+}
+
+async function recover() {
+  const snapshot = await request() as { tasks: Array<{ id: string; commandId: string; status: string }> };
+  const pending = new Set(snapshot.tasks.filter((task) =>
+    ["assigned", "acknowledged", "coding", "testing"].includes(task.status)).map((task) => task.commandId));
+  for (const assignment of receipts.receipts()) {
+    if (pending.has(assignment.commandId)) schedule(assignment);
+  }
+}
 
 let retry = 1_000;
 let heartbeat: NodeJS.Timeout | undefined;
@@ -31,7 +52,10 @@ function connect() {
       const parsed = serverMessageSchema.safeParse(JSON.parse(raw.toString()));
       if (!parsed.success) return console.error("Received an invalid server message");
       const message = parsed.data;
-      if (message.type === "room.welcome") console.log(`Connected to room ${message.roomId}`);
+      if (message.type === "room.welcome") {
+        console.log(`Connected to room ${message.roomId}`);
+        if (adapter) await recover();
+      }
       if (message.type === "error") console.error(`${message.code}: ${message.message}`);
       if (message.type === "task.assigned") {
         await receipts.record(message);
@@ -40,6 +64,7 @@ function connect() {
           type: "task.acknowledged", commandId: message.commandId, taskId: message.task.id,
           sessionId: message.task.targetSessionId, at: new Date().toISOString(),
         }));
+        schedule(message);
       }
     } catch (error) {
       console.error(`Failed to durably receive task: ${error instanceof Error ? error.message : "unknown error"}`);

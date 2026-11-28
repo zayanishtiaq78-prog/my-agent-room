@@ -77,3 +77,12 @@ curl -fsS "$SERVER/api/rooms/$ROOM_ID" -H "authorization: Bearer $ADMIN_TOKEN" \
 Stop Device B, submit another task, and restart Device B. The same task and command IDs replay, then acknowledge once. Restart the server with the same `AGENT_ROOM_DATA`: devices initially appear offline, acknowledged work remains acknowledged, and it is not replayed on reconnect.
 
 Expected elapsed time after setup: under five minutes.
+
+## Orchestrated workspace verification
+
+A local smoke run used two connector processes with different capabilities and
+a temporary bare Git repository. The host approved a three-task roadmap. The
+connectors pushed to two distinct feature branches. The reviewer rejected one
+submission, the connector received the revision on the same branch, and the
+reviewer merged all three tasks after validation. The run used fixture
+executables for the workers and reviewer.

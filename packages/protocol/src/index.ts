@@ -13,10 +13,14 @@ export type AgentSession = z.infer<typeof agentSessionSchema>;
 export const createRoomRequestSchema = z.object({
   goal: z.string().min(1).max(2_000),
   ownerName: z.string().min(1).max(80),
+  repository: z.url().refine((value) => {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
+  }).optional(),
 });
 
 export const registerDeviceRequestSchema = z.object({
-  joinCode: z.string().length(6),
+  joinCode: z.string().regex(/^(?:[a-zA-Z0-9]{6}|[a-zA-Z0-9_-]{43})$/),
   name: z.string().min(1).max(80),
   ownerName: z.string().min(1).max(80),
   sessions: z.array(agentSessionSchema).min(1).max(20).superRefine((sessions, context) => {
@@ -71,9 +75,49 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
       description: z.string(),
       targetDeviceId: z.string().uuid(),
       targetSessionId: z.string(),
+      repository: z.string().optional(),
+      branch: z.string().optional(),
     }),
   }),
   z.object({ type: z.literal("error"), code: z.string(), message: z.string() }),
 ]);
 
 export type ServerMessage = z.infer<typeof serverMessageSchema>;
+
+export const roadmapRequestSchema = z.object({
+  prompt: z.string().trim().min(1).max(2_000),
+});
+
+export const roadmapSchema = z.object({
+  specification: z.string().trim().min(1).max(8_000),
+  architecture: z.string().trim().min(1).max(8_000),
+  tasks: z.array(z.object({
+    title: z.string().trim().min(1).max(160),
+    description: z.string().trim().min(1).max(6_000),
+    capability: z.string().trim().min(1).max(80),
+  })).min(1).max(20),
+});
+
+export type Roadmap = z.infer<typeof roadmapSchema>;
+
+export const executionRequestSchema = z.object({ action: z.enum(["approve", "pause"]) });
+export const chatRequestSchema = z.object({ text: z.string().trim().min(1).max(2_000) });
+export const reviewRequestSchema = z.object({
+  decision: z.enum(["approve", "revise"]),
+  feedback: z.string().trim().min(1).max(2_000),
+  commit: z.string().regex(/^[a-f0-9]{40}$/),
+});
+export const progressRequestSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.enum(["coding", "testing", "blocked"]),
+    commandId: z.string().uuid().optional(),
+    summary: z.string().trim().min(1).max(2_000),
+    file: z.string().trim().max(240).optional(),
+  }),
+  z.object({
+    status: z.literal("review"),
+    commandId: z.string().uuid().optional(),
+    summary: z.string().trim().min(1).max(2_000),
+    commit: z.string().regex(/^[a-f0-9]{40}$/),
+  }),
+]);

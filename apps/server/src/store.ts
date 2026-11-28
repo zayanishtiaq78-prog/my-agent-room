@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { AgentSession } from "@agent-room/protocol";
+import type { AgentSession, Roadmap } from "@agent-room/protocol";
 
 type DeviceRecord = {
   id: string;
@@ -13,16 +13,22 @@ type DeviceRecord = {
   lastSeenAt: string;
 };
 
-type TaskRecord = {
+export type TaskRecord = {
   id: string;
   commandId: string;
   title: string;
   description: string;
   targetDeviceId: string;
   targetSessionId: string;
-  status: "assigned" | "acknowledged";
+  status: "assigned" | "acknowledged" | "coding" | "testing" | "blocked" | "review" | "approved";
+  repository?: string | undefined;
+  branch?: string;
+  roadmapIndex?: number;
+  instructions?: string;
+  file?: string | undefined;
+  commit?: string | undefined;
   createdAt: string;
-  acknowledgedAt?: string;
+  acknowledgedAt?: string | undefined;
 };
 
 type RoomRecord = {
@@ -32,6 +38,10 @@ type RoomRecord = {
   joinCode: string;
   adminTokenHash: string;
   createdAt: string;
+  repository?: string | undefined;
+  roadmap?: Roadmap;
+  execution?: "draft" | "running" | "paused";
+  messages?: Array<{ id: string; author: string; text: string; at: string }>;
   devices: DeviceRecord[];
   tasks: TaskRecord[];
   events: Array<{ id: string; type: string; at: string; data: Record<string, unknown> }>;
@@ -41,7 +51,6 @@ type State = { rooms: RoomRecord[] };
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const secret = () => randomBytes(32).toString("base64url");
-const joinCode = () => randomBytes(6).toString("base64url").replace(/[^A-Z0-9]/gi, "").toUpperCase().slice(0, 6).padEnd(6, "X");
 const now = () => new Date().toISOString();
 
 export class RoomStore {
@@ -61,10 +70,10 @@ export class RoomStore {
     }
   }
 
-  async createRoom(goal: string, ownerName: string) {
+  async createRoom(goal: string, ownerName: string, repository?: string | undefined) {
     const adminToken = secret();
     const room: RoomRecord = {
-      id: randomUUID(), goal, ownerName, joinCode: joinCode(), adminTokenHash: hash(adminToken),
+      id: randomUUID(), goal, ownerName, joinCode: secret(), repository, adminTokenHash: hash(adminToken),
       createdAt: now(), devices: [], tasks: [], events: [],
     };
     this.addEvent(room, "room.created", { ownerName, goal });
@@ -75,7 +84,7 @@ export class RoomStore {
 
   async registerDevice(roomId: string, input: { name: string; ownerName: string; joinCode: string; sessions: AgentSession[] }) {
     const room = this.requireRoom(roomId);
-    if (room.joinCode !== input.joinCode.toUpperCase()) throw new StoreError("invalid_join_code", "Invalid room code");
+    if (room.joinCode !== (room.joinCode.length === 6 ? input.joinCode.toUpperCase() : input.joinCode)) throw new StoreError("invalid_join_code", "Invalid room code");
     const deviceToken = secret();
     const device: DeviceRecord = {
       id: randomUUID(), name: input.name, ownerName: input.ownerName, tokenHash: hash(deviceToken),
@@ -133,6 +142,7 @@ export class RoomStore {
     }
     const task: TaskRecord = {
       id: randomUUID(), commandId: randomUUID(), title: input.title, description: input.description,
+      repository: room.repository, branch: this.branch(targetDevice, targetSession.id),
       targetDeviceId: targetDevice.id, targetSessionId: targetSession.id, status: "assigned", createdAt: now(),
     };
     room.tasks.push(task);
@@ -158,7 +168,7 @@ export class RoomStore {
         "The acknowledgement does not match a task assigned to this device and session",
       );
     }
-    if (task.status === "acknowledged") return;
+    if (task.status !== "assigned") return;
     task.status = "acknowledged";
     task.acknowledgedAt = now();
     this.addEvent(room, "task.acknowledged", { taskId: task.id, commandId: task.commandId, deviceId });
@@ -170,13 +180,133 @@ export class RoomStore {
     return room.tasks.filter((task) => task.targetDeviceId === deviceId && task.status === "assigned");
   }
 
-  snapshot(roomId: string, token: string) {
-    const room = this.authenticateAdmin(roomId, token);
+  snapshot(roomId: string, token: string, deviceId?: string) {
+    const room = deviceId
+      ? this.authenticateDevice(roomId, deviceId, token).room
+      : this.authenticateAdmin(roomId, token);
     return {
       id: room.id, goal: room.goal, ownerName: room.ownerName, createdAt: room.createdAt,
       devices: room.devices.map(({ tokenHash: _tokenHash, ...device }) => device),
-      tasks: room.tasks, events: room.events,
+      tasks: room.tasks, events: room.events, repository: room.repository,
+      roadmap: room.roadmap, execution: room.execution, messages: room.messages ?? [],
     };
+  }
+
+  async saveRoadmap(roomId: string, token: string, prompt: string, roadmap: Roadmap) {
+    const room = this.authenticateAdmin(roomId, token);
+    if (room.tasks.some((task) => task.roadmapIndex !== undefined) || room.execution === "running") {
+      throw new StoreError("roadmap_started", "This roadmap has started. Create a new room to plan another project.");
+    }
+    room.goal = prompt;
+    room.roadmap = roadmap;
+    room.execution = "draft";
+    await this.persist();
+    return roadmap;
+  }
+
+  async setExecution(roomId: string, token: string, action: "approve" | "pause") {
+    const room = this.authenticateAdmin(roomId, token);
+    if (!room.roadmap) throw new StoreError("missing_roadmap", "Draft a roadmap first");
+    room.execution = action === "approve" ? "running" : "paused";
+    this.addEvent(room, `execution.${room.execution}`, {});
+    await this.persist();
+  }
+
+  async dispatch(roomId: string) {
+    const room = this.requireRoom(roomId);
+    if (room.execution !== "running" || !room.roadmap) return [];
+    const available = room.devices.filter((device) =>
+      device.status === "online" && !room.tasks.some((task) =>
+        task.targetDeviceId === device.id && task.status !== "approved"));
+    const dispatched: TaskRecord[] = [];
+    const backlog = room.roadmap.tasks.entries();
+    for (const [index, item] of backlog) {
+      if (room.tasks.some((task) => task.roadmapIndex === index)) continue;
+      const match = available.findIndex((device) =>
+        device.sessions.some((session) => session.capabilities.some((capability) =>
+          capability.toLowerCase() === item.capability.toLowerCase() || capability === "general")));
+      if (match === -1) continue;
+      const device = available.splice(match, 1)[0]!;
+      const session = device.sessions.find((candidate) => candidate.capabilities.some((capability) =>
+        capability.toLowerCase() === item.capability.toLowerCase() || capability === "general"))!;
+      const task: TaskRecord = {
+        id: randomUUID(), commandId: randomUUID(), title: item.title, description: item.description,
+        targetDeviceId: device.id, targetSessionId: session.id, status: "assigned", roadmapIndex: index,
+        createdAt: now(), repository: room.repository, branch: this.branch(device, session.id),
+      };
+      room.tasks.push(task);
+      dispatched.push(task);
+      this.addEvent(room, "task.assigned", { taskId: task.id, targetDeviceId: device.id });
+      this.addMessage(room, "Orchestrator", `Assigned ${task.title} to ${session.name}.`);
+    }
+    if (dispatched.length) await this.persist();
+    return dispatched;
+  }
+
+  async chat(roomId: string, token: string, text: string, deviceId?: string) {
+    const { room, author } = this.speaker(roomId, token, deviceId);
+    this.addMessage(room, author, text);
+    await this.persist();
+  }
+
+  async progress(roomId: string, deviceId: string, token: string, taskId: string, input: {
+    status: "coding" | "testing" | "blocked" | "review";
+    summary: string; file?: string | undefined; commit?: string | undefined; commandId?: string | undefined;
+  }) {
+    const { room, author } = this.speaker(roomId, token, deviceId);
+    const task = room.tasks.find((candidate) => candidate.id === taskId && candidate.targetDeviceId === deviceId);
+    if (!task) throw new StoreError("unauthorized_task", "This device does not own the task");
+    if (input.commandId && task.commandId !== input.commandId) throw new StoreError("stale_progress", "Assignment has changed");
+    if (task.status === "approved" || task.status === "review") {
+      if (task.commit && task.commit === input.commit) return;
+      throw new StoreError("review_pending", "This submission is already under review or approved");
+    }
+    task.status = input.status;
+    task.commit = input.commit;
+    task.file = input.file;
+    this.addMessage(room, author, `${task.title} · ${input.summary}${input.commit ? ` · ${input.commit.slice(0, 12)}` : ""}`);
+    await this.persist();
+  }
+
+  async review(roomId: string, token: string, taskId: string, input: {
+    decision: "approve" | "revise"; feedback: string; commit: string;
+  }) {
+    const room = this.authenticateAdmin(roomId, token);
+    const task = room.tasks.find((candidate) => candidate.id === taskId);
+    if (!task || task.status !== "review" || task.commit !== input.commit) {
+      throw new StoreError("stale_review", "Review the current submitted commit");
+    }
+    this.addMessage(room, "Orchestrator", `${task.title} · ${input.feedback}`);
+    if (input.decision === "approve") {
+      task.status = "approved";
+    } else {
+      task.status = "assigned";
+      task.commandId = randomUUID();
+      task.acknowledgedAt = undefined;
+      task.commit = undefined;
+      task.instructions = input.feedback;
+    }
+    await this.persist();
+    return task;
+  }
+
+  private speaker(roomId: string, token: string, deviceId?: string) {
+    if (!deviceId) {
+      const room = this.authenticateAdmin(roomId, token);
+      return { room, author: room.ownerName };
+    }
+    const { room, device } = this.authenticateDevice(roomId, deviceId, token);
+    return { room, author: `${device.ownerName} · ${device.name}` };
+  }
+
+  private addMessage(room: RoomRecord, author: string, text: string) {
+    const messages = room.messages ??= [];
+    messages.push({ id: randomUUID(), author, text, at: now() });
+    if (messages.length > 200) messages.shift();
+  }
+
+  private branch(device: DeviceRecord, sessionId: string) {
+    return `agent-room/${device.id}/${hash(sessionId).slice(0, 12)}`;
   }
 
   private requireRoom(roomId: string) {

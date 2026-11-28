@@ -116,3 +116,45 @@ Temporary personal collaborator membership may be offered later as an explicit a
 ## Compatibility direction
 
 Cotal is the closest existing coordination standard and may become an adapter or transport option. The first slice keeps Agent Room's protocol small and product-specific while preserving clean boundaries for future Cotal, BoringOS, and other local orchestrator integrations.
+
+## Orchestrated workspace
+
+```mermaid
+flowchart LR
+    Host[Host dashboard] -->|Prompt, approve, pause| Server[Local Fastify orchestrator]
+    Server -->|Structured planning| Model[Optional local Ollama model]
+    Server --> Store[(Room, roadmap, tasks and chat)]
+    Browser[Contributor browser] -->|Join link through HTTPS tunnel| Server
+    Server -->|WebSocket assignments and revisions| Bridge[Contributor bridge]
+    Bridge -->|Receipts and status| Server
+    Bridge -->|Isolated checkout and feature branch| Git[(Shared Git remote)]
+    Bridge --> Worker[Local coding agent adapter]
+    Reviewer[Host review bridge] -->|Fetch exact commit and validate merge| Git
+    Reviewer -->|Approve or return feedback| Server
+    Server -->|Room snapshots| Host
+    Server -->|Room snapshots| Browser
+```
+
+The workspace uses a same-origin HTML, CSS and JavaScript dashboard, Fastify and
+WebSockets for device delivery, Zod for protocol validation, and local JSON
+storage. The Git CLI uses the operators' existing Git credentials. Local
+executables adapt coding runtimes and test commands without tying the protocol
+to a single provider. Ollama supplies structured project planning when
+configured. The built-in planner generates a template roadmap for the demo and
+local development.
+
+An owner-approved roadmap maps tasks to online devices whose sessions advertise a
+matching capability or `general`. Each device receives one roadmap task at a
+time. Each session has a stable branch derived from the device and session IDs.
+Assignments and revisions have distinct command IDs so the connector can
+deduplicate delivery. Approval frees the device for another backlog item.
+Pausing stops new backlog dispatch and the automated reviewer on its next poll.
+In-flight jobs and explicit owner actions can finish.
+
+The review bridge fetches the submitted branch, compares its head to the reported
+commit, and prepares a merged checkout against the latest default branch. It
+runs the host's review adapter against that checkout. A failed merge or test
+returns a revision to the same task and branch. A successful review may
+optionally push the tested merge using a normal, non-force Git push. The remote
+rejects the push if the default branch advanced incompatibly, and the reviewer
+checks again against the latest base. Use a single host review process per room.

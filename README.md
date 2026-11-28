@@ -4,6 +4,8 @@
 
 Agent Room is a proposed coordination layer where a team can connect independently owned AI agents through a link or room code and let them work toward one shared objective. It should distribute work visibly, preserve shared mission state, and allow another agent to take over when the supervisor disconnects or reaches a budget limit.
 
+Start with [Group workspace](#group-workspace) to run the current implementation.
+
 ## The problem
 
 Hackathon and developer teams increasingly use several AI agents, but each agent remains isolated inside one person's device, account, context, and toolchain. Teams fall back to GitHub issues, chat messages, copied prompts, and manual status updates. Context gets lost, work overlaps, and no one can see the complete agent workflow.
@@ -95,3 +97,47 @@ See [PRODUCT.md](docs/PRODUCT.md), [ROADMAP.md](docs/ROADMAP.md), and [ARCHITECT
 Implementation focuses on the cross-device transport boundary: a room server, shared protocol package, and outbound device connector. The Phase 1 proof is one authenticated room delivering a task to an explicitly authorized device-scoped session, replaying it after an offline period, and preserving an authorized idempotent acknowledgement in durable room state.
 
 See the [delivery roadmap](docs/ROADMAP.md), [Phase 1 issue contract](docs/PHASE1_ISSUE_CONTRACT.md), and [two-device demo](docs/PHASE1_DEMO.md).
+
+## Group workspace
+
+Start the server with `pnpm dev:server` and open <http://localhost:8787>.
+The dashboard starts in demo mode with simulated agents and activity. Create a
+room for a real session, enter a credential-free HTTPS Git URL, and draft and
+approve a roadmap. Set `AGENT_ROOM_OLLAMA_URL=http://127.0.0.1:11434` and
+optionally `AGENT_ROOM_OLLAMA_MODEL` before starting the server to use a local
+Ollama model for project-specific planning.
+
+For remote contributors, point an HTTPS tunnel with WebSocket support at the
+server port. Open the dashboard through the tunnel before copying the invite so
+the link uses the public address. The invite carries a room-scoped registration
+secret in its URL fragment. Anyone holding the link can register a device.
+Contributors join in their browser, then run the displayed command in their
+own Agent Room checkout. Git repository access is granted separately by the
+repository owner.
+
+### Local automation
+
+- **Contributor.** Set `AGENT_ROOM_WORKER=/absolute/path/to/worker` alongside the
+  variables shown in the connector command. The executable receives the task
+  JSON on stdin and runs from an isolated Git checkout on the assigned branch.
+  Adapt it to your coding runtime. On success the bridge commits local changes,
+  pushes the feature branch, and submits its head for review. Without a worker
+  executable, the bridge durably records and acknowledges each assignment.
+- **Host reviewer.** Run `pnpm --filter @agent-room/node review` with
+  `AGENT_ROOM_SERVER`, `AGENT_ROOM_ID`, `AGENT_ROOM_OWNER_TOKEN`, and
+  `AGENT_ROOM_REVIEWER=/absolute/path/to/reviewer`. The reviewer executable
+  receives the title, branch, commit, and base as JSON on stdin. It runs in the
+  proposed merge checkout. For example, an executable shell script can read
+  stdin with `cat >/dev/null` and then run `pnpm test`. Exit zero after
+  validation passes or exit nonzero
+  to request changes. Use an isolated environment for running submitted code.
+  The default behavior records review approval. Set `AGENT_ROOM_PUSH_MERGES=true`
+  to let the host review bridge push successful merges to the default branch
+  if its Git credentials and branch protection permit it.
+- **Manual review and steering.** The host can approve a submitted commit or
+  request changes from the roadmap. Contributors and the host can chat in
+  the activity panel. Refreshes run every two seconds, while assignments
+  and revisions are delivered directly over WebSockets.
+
+See [the architecture and message flow](docs/ARCHITECTURE.md#orchestrated-workspace)
+and [the original two-device federation demo](docs/PHASE1_DEMO.md).

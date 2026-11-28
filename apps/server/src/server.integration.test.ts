@@ -178,3 +178,62 @@ describe("two-device federation", () => {
     }
   });
 });
+
+it("dispatches an approved roadmap and returns commit-specific review revisions to the same branch", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "agent-room-roadmap-"));
+  const app = await buildApp(join(directory, "state.json"), { logger: false });
+  const address = await app.listen({ host: "127.0.0.1", port: 0 });
+  let socket: WebSocket | undefined;
+  try {
+    for (const asset of ["/", "/styles.css", "/app.js"]) {
+      expect((await app.inject(asset)).statusCode).toBe(200);
+    }
+    const create = await app.inject({
+      method: "POST", url: "/api/rooms",
+      payload: { goal: "Build a notes app", ownerName: "Alex", repository: "https://example.com/team/notes.git" },
+    });
+    expect(create.statusCode).toBe(201);
+    const { roomId, adminToken, joinCode } = create.json();
+    const url = `/api/rooms/${roomId}`;
+    const owner = { authorization: `Bearer ${adminToken}` };
+    const post = (path: string, payload: object, headers = owner) =>
+      app.inject({ method: "POST", url: `${url}${path}`, headers, payload });
+
+    const registration = await post("/devices", {
+      joinCode, name: "Mira", ownerName: "Sam",
+      sessions: [{ id: "local", name: "Mira", role: "Contributor", runtime: "other", capabilities: ["general"] }],
+    });
+    expect(registration.statusCode).toBe(201);
+    const { deviceId, deviceToken } = registration.json();
+    const device = { authorization: `Bearer ${deviceToken}`, "x-agent-device": deviceId };
+    const connection = await connect(address, { roomId, deviceId, deviceToken });
+    socket = connection.socket;
+    expect((await post("/roadmap", { prompt: "Build a notes app" })).statusCode).toBe(200);
+    expect(connection.inbox.received.some((event) => event.type === "task.assigned")).toBe(false);
+    expect((await post("/execution", { action: "approve" })).statusCode).toBe(200);
+    const assigned = await connection.inbox.waitFor("task.assigned");
+    if (assigned.type !== "task.assigned") throw new Error("Expected assignment");
+    expect(assigned.task.branch).toMatch(/^agent-room\//);
+    expect(assigned.task.repository).toBe("https://example.com/team/notes.git");
+
+    const path = `/tasks/${assigned.task.id}`;
+    const commit = "a".repeat(40);
+    expect((await post(`${path}/progress`, { status: "review", summary: "Ready for review", commit }, device)).statusCode).toBe(200);
+    expect((await post(`${path}/review`, { decision: "revise", feedback: "Handle empty notes", commit: "b".repeat(40) })).statusCode).toBe(400);
+    const revised = new Promise<ServerMessage>((resolve) => {
+      socket!.addEventListener("message", (event) => resolve(JSON.parse(String(event.data))), { once: true });
+    });
+    expect((await post(`${path}/review`, { decision: "revise", feedback: "Handle empty notes", commit })).statusCode).toBe(200);
+    expect(await revised).toMatchObject({
+      type: "task.assigned",
+      task: { id: assigned.task.id, branch: assigned.task.branch, description: expect.stringContaining("Handle empty notes") },
+    });
+    expect((await post(`${path}/progress`, { status: "review", summary: "Retried", commit, commandId: assigned.commandId }, device)).statusCode).toBe(400);
+    expect((await post("/chat", { text: "I’m working on the revision." }, device)).statusCode).toBe(200);
+    const snapshot = (await app.inject({ url, headers: device })).json();
+    expect(snapshot.messages.map((message: { text: string }) => message.text)).toContain("I’m working on the revision.");
+  } finally {
+    socket?.close();
+    await app.close();
+  }
+});
