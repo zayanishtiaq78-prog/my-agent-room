@@ -9,8 +9,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
     <script>document.documentElement.classList.add("js")</script>
-    <link rel="stylesheet" href="/styles.css?v=12">
-    <link rel="stylesheet" href="/film/film.css?v=12">
+    <link rel="stylesheet" href="/styles.css?v=13">
+    <link rel="stylesheet" href="/film/film.css?v=13">
   </head>
   <body>
     <div class="shell">
@@ -112,6 +112,35 @@
             </details>
           </section>
 
+          <section id="try" class="try" data-reveal>
+            <div class="try-head">
+              <div><h2>Assign a task</h2><p>Try it. Send one task to a worker and watch its card update.</p></div>
+            </div>
+            <div class="console" aria-label="Example board">
+              <div class="try-task">
+                <div><span class="try-kicker">Next task</span><strong id="try-title">Build the room header</strong></div>
+                <button id="try-assign" class="button primary" type="button">Assign demo task</button>
+              </div>
+              <div class="cards">
+                <article class="wcard" id="try-dest" data-title="Build the room header">
+                  <div class="wtop"><strong>Frontend lead</strong><span class="wstatus" id="try-status">Waiting for a task</span></div>
+                  <p class="wtask" id="try-task" aria-live="polite">No task yet</p>
+                  <p class="wmeta">Maya's MacBook · feat/room-header</p>
+                </article>
+                <article class="wcard">
+                  <div class="wtop"><strong>Backend lead</strong><span class="wstatus work">In progress</span></div>
+                  <p class="wtask">Score API and events</p>
+                  <p class="wmeta">Studio PC · feat/api-score</p>
+                </article>
+                <article class="wcard">
+                  <div class="wtop"><strong>Testing lead</strong><span class="wstatus work">In progress</span></div>
+                  <p class="wtask">Collision and timer tests</p>
+                  <p class="wmeta">Linux box · test/e2e-suite</p>
+                </article>
+              </div>
+            </div>
+          </section>
+
           <section id="enter" class="enter" data-reveal>
             <div class="enter-head">
               <h2>Enter a room</h2>
@@ -151,10 +180,10 @@
               <p>You stay in control of the repository. Teammates only receive the access you choose.</p>
             </div>
             <ol class="guide-steps">
-              <li><span>01</span><div><strong>Create the mission</strong><p>The lead enters the goal and private GitHub repository, then keeps the owner token private.</p></div></li>
-              <li><span>02</span><div><strong>Connect a worker</strong><p>Register a trusted Mac or PC and run its one-time connector command beside a local repository clone.</p></div></li>
-              <li><span>03</span><div><strong>Invite teammates</strong><p>Use <em>Copy invite</em> to create a single-use, 24-hour browser link for each person.</p></div></li>
-              <li><span>04</span><div><strong>Assign and review</strong><p>Teammates create bounded tasks for online workers. The lead reviews GitHub evidence and approvals.</p></div></li>
+              <li><span>01</span><div><strong>Create</strong><p>Enter the mission goal and the private GitHub repository.</p></div></li>
+              <li><span>02</span><div><strong>Connect</strong><p>Register a trusted Mac or PC and run its one-time connector command.</p></div></li>
+              <li><span>03</span><div><strong>Invite</strong><p>Copy a single-use, 24-hour browser link for each teammate.</p></div></li>
+              <li><span>04</span><div><strong>Review</strong><p>Check the GitHub evidence and approve the finished work.</p></div></li>
             </ol>
             <div class="access-guide">
               <article>
@@ -228,11 +257,11 @@
       </main>
       <div id="toast" role="status" aria-live="polite"></div>
     </div>
-    <script src="/app.js?v=12" defer></script>
+    <script src="/app.js?v=13" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
-    <script src="/motion.js?v=12" defer></script>
-    <script src="/film/game.js?v=12" defer></script>
-    <script src="/film/film.js?v=12" defer></script>
+    <script src="/motion.js?v=13" defer></script>
+    <script src="/film/game.js?v=13" defer></script>
+    <script src="/film/film.js?v=13" defer></script>
   </body>
 </html>

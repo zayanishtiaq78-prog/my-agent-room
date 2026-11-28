@@ -16,15 +16,38 @@
     });
     $$(".enter-form").forEach((f) => f.classList.toggle("hidden", f.id !== id));
   }
+  const focusField = (formId, name) => {
+    const f = document.querySelector(`#${formId} [name="${name}"]`);
+    if (f) f.focus({ preventScroll: true });
+  };
   tabs.forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
   $$("[data-tab-link]").forEach((a) =>
     a.addEventListener("click", (e) => {
       e.preventDefault();
-      showTab(a.dataset.tabLink);
+      const id = a.dataset.tabLink;
+      showTab(id);
       $("#enter").scrollIntoView({ behavior: "smooth" });
+      // Start a mission lands on Mission goal, Join a teammate on Room ID
+      focusField(id, id === "create-room-form" ? "goal" : "roomId");
     })
   );
   if (new URLSearchParams(location.search).get("room")) showTab("join-device-form");
+
+  // assign a demo task: flash the destination card, then leave the new state in place
+  const assign = $("#try-assign");
+  if (assign) {
+    assign.addEventListener("click", () => {
+      const dest = $("#try-dest");
+      dest.classList.add("hit");
+      setTimeout(() => dest.classList.remove("hit"), 250);
+      $("#try-task").textContent = dest.dataset.title;
+      const st = $("#try-status");
+      st.textContent = "Assigned";
+      st.classList.add("done");
+      assign.disabled = true;
+      assign.textContent = "Task assigned";
+    });
+  }
 
   // the slogan types itself when the page opens
   const h1 = $(".hero h1");
