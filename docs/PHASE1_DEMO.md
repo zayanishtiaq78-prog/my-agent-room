@@ -100,3 +100,9 @@ and two contributor tabs joined through the invite. Chrome showed the call
 only after both connectors checked the fixture repository and the host
 started the call. The live grid showed one host orchestrator and two
 contributor agents. The run used a loopback model fixture.
+
+A follow-up Chrome smoke run used two local connectors to complete the worker
+challenge and Git push dry run against a temporary repository. The dry run
+created zero remote branches. After one connector stopped, its browser stayed
+in the call with chat disabled. Restarting the connector restored chat after
+it answered a fresh challenge.

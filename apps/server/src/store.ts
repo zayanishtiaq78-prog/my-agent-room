@@ -127,10 +127,10 @@ export class RoomStore {
     return room;
   }
 
-  connectDevice(roomId: string, deviceId: string, token: string, machineId?: string, workerReady?: boolean) {
+  connectDevice(roomId: string, deviceId: string, token: string, machineId?: string) {
     const { room, device } = this.authenticateDevice(roomId, deviceId, token);
     if (!room.lobby) return;
-    if (!machineId || !workerReady) {
+    if (!machineId) {
       throw new StoreError("worker_required", "Start a local worker with access to the shared repository");
     }
     if (room.hostMachineId === machineId) {
@@ -344,6 +344,10 @@ export class RoomStore {
 
   async chat(roomId: string, token: string, text: string, deviceId?: string) {
     const { room, author } = this.speaker(roomId, token, deviceId);
+    this.requireCall(room);
+    if (room.lobby && deviceId && !room.devices.some((device) => device.id === deviceId && device.joinedCall && this.isReady(device))) {
+      throw new StoreError("connector_reconnecting", "Your local agent is reconnecting. The call is read-only until it returns.");
+    }
     this.addMessage(room, author, text);
     await this.persist();
   }

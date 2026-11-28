@@ -114,12 +114,16 @@ open the dashboard using that URL before copying the invite.
 
 Invite your teammates to the lobby. Each contributor opens the invite and
 runs the displayed connector command on their own computer after replacing
-the example `AGENT_ROOM_WORKER` path. The connector checks that the local
-adapter is executable and Git can read the shared repository. Contributors
-need their own Git permissions, including push permission for feature branches.
+the example `AGENT_ROOM_WORKER` path. The connector checks Git read access,
+runs a dry-run push, and launches the worker for a fresh readiness challenge.
+The dry run leaves remote branches untouched. Branch protections and server-side
+hooks can still reject a real push, so contributors need permission to push
+their assigned feature branches.
 Once every joined contributor is ready and the host's local model is available,
 the host selects **Start call**. The host can remove a disconnected lobby entry
-before starting if that teammate is no longer joining.
+before starting if that teammate is no longer joining. After the call starts,
+a disconnected contributor can still follow the call in read-only mode while
+their connector reconnects.
 
 ### Local automation
 
@@ -147,6 +151,21 @@ before starting if that teammate is no longer joining.
 
 See [the architecture and message flow](docs/ARCHITECTURE.md#orchestrated-workspace)
 and [the original two-device federation demo](docs/PHASE1_DEMO.md).
+
+### Worker readiness contract
+
+A team-room adapter receives a JSON probe on stdin before it gets tasks.
+When the input has `type: "worker.readiness"`, check that the local model or
+provider is available and return within ten seconds. On success, exit zero
+and write only the lowercase SHA-256 hex digest of
+`agent-room-readiness:` followed by the supplied `nonce`. Use stderr for
+diagnostics and exit nonzero if the provider check fails. Existing adapters
+must add this probe handler to join team lobbies.
+
+The challenge tests that the supported connector can launch a responding
+worker and rejects stale responses. A client that controls its own software
+can imitate the worker protocol. The challenge gives the host a readiness
+signal, while trust in the device and model still comes from the invitation.
 
 ### Token exhaustion and handoff
 

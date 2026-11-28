@@ -81,3 +81,5 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 #lobby-agents { display: grid; gap: .55rem; list-style: none; padding: 0; }
 #lobby-agents li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .75rem; border: 1px solid var(--line); border-radius: 9px; overflow-wrap: anywhere; }
 @media (max-width: 800px) { .landing { grid-template-columns: 1fr; min-height: auto; } }
+#chat-controls { min-width: 0; margin: 0; padding: 0; border: 0; }
+.call-readonly { padding: .75rem 1.2rem; color: var(--muted); border-bottom: 1px solid var(--line); }

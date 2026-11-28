@@ -63,10 +63,13 @@
     </section>
     <aside class="panel activity">
       <div class="activity-head"><h2>Room activity</h2><p>Messages and task updates</p></div>
+      <p id="call-readonly" class="call-readonly" role="status" hidden></p>
       <ol id="feed" aria-live="polite" aria-relevant="additions"></ol>
       <form id="chat-form">
-        <label for="message">Message the room</label>
-        <div class="chat-input"><input id="message" name="text" required maxlength="2000" placeholder="Send a message…"><button class="primary">Send</button></div>
+        <fieldset id="chat-controls">
+          <label for="message">Message the room</label>
+          <div class="chat-input"><input id="message" name="text" required maxlength="2000" placeholder="Send a message…"><button class="primary">Send</button></div>
+        </fieldset>
       </form>
     </aside>
   </main>

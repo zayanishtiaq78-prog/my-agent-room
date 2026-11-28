@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -54,11 +54,11 @@ export const deviceHelloSchema = z.object({
   deviceId: z.string().uuid(),
   deviceToken: z.string().min(20),
   machineId: z.uuid().optional(),
-  workerReady: z.boolean().optional(),
 });
 
 export const deviceMessageSchema = z.discriminatedUnion("type", [
   deviceHelloSchema,
+  z.object({ type: z.literal("worker.readiness"), proof: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ type: z.literal("device.heartbeat"), at: z.string().datetime() }),
   z.object({
     type: z.literal("task.acknowledged"),
@@ -84,6 +84,7 @@ export const handoffRequestSchema = z.object({
 });
 
 export const serverMessageSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("worker.challenge"), nonce: z.uuid() }),
   z.object({ type: z.literal("room.welcome"), roomId: z.string().uuid(), deviceId: z.string().uuid() }),
   z.object({
     type: z.literal("task.assigned"),
@@ -143,6 +144,10 @@ export const progressRequestSchema = z.discriminatedUnion("status", [
   }),
 ]);
 
+
+export function workerReadinessProof(nonce: string) {
+  return createHash("sha256").update(`agent-room-readiness:${nonce}`).digest("hex");
+}
 
 export async function localMachineId() {
   const path = process.env.AGENT_ROOM_MACHINE_ID_FILE ?? join(homedir(), ".agent-room-machine-id");

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import Fastify, { type FastifyServerOptions } from "fastify";
@@ -5,7 +6,7 @@ import websocket from "@fastify/websocket";
 import {
   createRoomRequestSchema, createTaskRequestSchema, deviceMessageSchema, registerDeviceRequestSchema,
   chatRequestSchema, executionRequestSchema, handoffRequestSchema, progressRequestSchema, reviewRequestSchema, roadmapRequestSchema,
-  type ServerMessage,
+  type DeviceMessage, workerReadinessProof, type ServerMessage,
 } from "@agent-room/protocol";
 import { RoomStore, StoreError, type TaskRecord } from "./store.js";
 
@@ -147,40 +148,63 @@ export async function buildApp(
 
   app.get("/ws", { websocket: true }, (socket) => {
     let authenticated: { roomId: string; deviceId: string; lobby: boolean } | undefined;
-    let heartbeatDeadline: NodeJS.Timeout | undefined;
-    const refreshHeartbeat = () => {
-      if (heartbeatDeadline) clearTimeout(heartbeatDeadline);
-      heartbeatDeadline = setTimeout(() => socket.terminate(), 30_000).unref();
+    type Hello = Extract<DeviceMessage, { type: "device.hello" }>;
+    let challenge: { hello: Hello; nonce: string; expiresAt: number } | undefined;
+    let deadline: NodeJS.Timeout | undefined;
+    const armDeadline = (milliseconds: number) => {
+      if (deadline) clearTimeout(deadline);
+      deadline = setTimeout(() => socket.terminate(), milliseconds).unref();
+    };
+
+    const admit = async (hello: Hello, lobby: boolean) => {
+      const { roomId, deviceId, deviceToken, machineId } = hello;
+      if (lobby && sockets.get(deviceId)?.size) {
+        throw new StoreError("agent_already_running", "This contributor already has a running connector");
+      }
+      store.connectDevice(roomId, deviceId, deviceToken, machineId);
+      authenticated = { roomId, deviceId, lobby };
+      if (lobby) armDeadline(30_000);
+      const deviceSockets = sockets.get(deviceId) ?? new Set();
+      deviceSockets.add(socket);
+      sockets.set(deviceId, deviceSockets);
+      await store.markDevice(roomId, deviceId, "online");
+      if (socket.readyState !== 1) return;
+      socket.send(JSON.stringify({ type: "room.welcome", roomId, deviceId } satisfies ServerMessage));
+      for (const task of store.pendingTasks(roomId, deviceId)) {
+        socket.send(JSON.stringify(assignedMessage(task)));
+      }
+      await dispatch(roomId);
     };
 
     socket.on("message", async (raw) => {
       try {
         const message = deviceMessageSchema.parse(JSON.parse(raw.toString()));
         if (message.type === "device.hello") {
-          if (authenticated) throw new StoreError("already_authenticated", "This socket already has a device");
+          if (authenticated || challenge) throw new StoreError("already_authenticated", "This socket already started authentication");
           const { room } = store.authenticateDevice(message.roomId, message.deviceId, message.deviceToken);
-          if (room.lobby && sockets.get(message.deviceId)?.size) {
-            throw new StoreError("agent_already_running", "This contributor already has a running connector");
+          if (room.lobby) {
+            if (!message.machineId) throw new StoreError("worker_required", "Connect using a local worker and a machine ID");
+            const nonce = randomUUID();
+            challenge = { hello: message, nonce, expiresAt: Date.now() + 15_000 };
+            armDeadline(15_000);
+            socket.send(JSON.stringify({ type: "worker.challenge", nonce } satisfies ServerMessage));
+          } else {
+            await admit(message, false);
           }
-          store.connectDevice(message.roomId, message.deviceId, message.deviceToken, message.machineId, message.workerReady);
-          authenticated = { roomId: message.roomId, deviceId: message.deviceId, lobby: room.lobby === true };
-          if (authenticated.lobby) refreshHeartbeat();
-          const deviceSockets = sockets.get(message.deviceId) ?? new Set();
-          deviceSockets.add(socket);
-          sockets.set(message.deviceId, deviceSockets);
-          await store.markDevice(message.roomId, message.deviceId, "online");
-          socket.send(JSON.stringify({
-            type: "room.welcome", roomId: message.roomId, deviceId: message.deviceId,
-          } satisfies ServerMessage));
-          for (const task of store.pendingTasks(message.roomId, message.deviceId)) {
-            socket.send(JSON.stringify(assignedMessage(task)));
+          return;
+        }
+        if (message.type === "worker.readiness") {
+          const pending = challenge;
+          challenge = undefined;
+          if (authenticated || !pending || Date.now() >= pending.expiresAt || message.proof !== workerReadinessProof(pending.nonce)) {
+            throw new StoreError("invalid_worker_proof", "The worker did not complete the current readiness challenge");
           }
-          await dispatch(message.roomId);
+          await admit(pending.hello, true);
           return;
         }
         if (!authenticated) throw new StoreError("unauthorized_device", "Authenticate before sending device events");
         if (message.type === "device.heartbeat") {
-          if (authenticated.lobby) refreshHeartbeat();
+          if (authenticated.lobby) armDeadline(30_000);
           await store.heartbeat(authenticated.roomId, authenticated.deviceId);
         }
         if (message.type === "task.acknowledged") {
@@ -189,12 +213,15 @@ export async function buildApp(
       } catch (error) {
         const code = error instanceof StoreError ? error.code : "invalid_message";
         const message = error instanceof Error ? error.message : "Invalid device message";
-        socket.send(JSON.stringify({ type: "error", code, message } satisfies ServerMessage));
+        if (socket.readyState === 1) {
+          socket.send(JSON.stringify({ type: "error", code, message } satisfies ServerMessage));
+          if (!authenticated && !challenge && deadline) socket.close();
+        }
       }
     });
 
     socket.on("close", async () => {
-      if (heartbeatDeadline) clearTimeout(heartbeatDeadline);
+      if (deadline) clearTimeout(deadline);
       if (!authenticated) return;
       const deviceSockets = sockets.get(authenticated.deviceId);
       deviceSockets?.delete(socket);

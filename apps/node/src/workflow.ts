@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { ServerMessage } from "@agent-room/protocol";
+import { workerReadinessProof, type ServerMessage } from "@agent-room/protocol";
 
 export type Assignment = Extract<ServerMessage, { type: "task.assigned" }>;
 
@@ -43,6 +43,24 @@ export async function git(directory: string, ...args: string[]) {
     cwd: directory, env: environment, timeout: 120_000, maxBuffer: 2_000_000,
   });
   return stdout.trim();
+}
+
+export async function probeWorker(executable: string, nonce: string) {
+  const proof = await new Promise<string>((resolve, reject) => {
+    const child = execFile(executable, [], {
+      env: environment, timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 32_768,
+    }, (error, stdout) => {
+      if (error) reject(new Error(`Local readiness check failed: ${error.code ?? error.signal ?? "could not run worker"}`));
+      else resolve(stdout.trim());
+    });
+    // A worker that exits early can close stdin before execFile reports its result.
+    child.stdin?.on("error", () => undefined);
+    child.stdin?.end(JSON.stringify({ type: "worker.readiness", nonce }));
+  });
+  if (proof !== workerReadinessProof(nonce)) {
+    throw new Error("The worker must handle the worker.readiness message and return the expected proof");
+  }
+  return proof;
 }
 
 const tokenExhaustedExitCode = 42;

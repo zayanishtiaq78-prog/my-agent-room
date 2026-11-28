@@ -162,15 +162,16 @@ checks again against the latest base. Use a single host review process per room.
 ### Team lobby
 
 The browser creates a team room with a required HTTPS Git URL. Each contributor
-registers one session and runs a connector that checks its executable and Git
-read access before announcing readiness. A persistent local installation ID
+registers one session. The connector checks Git read and dry-run push access.
+The server issues a one-use WebSocket challenge and only admits the device after
+its worker answers the current challenge. A persistent local installation ID
 prevents the same installation from joining twice and keeps the host installation
 out of its own contributor list. IDs are omitted from room snapshots.
 
 Only the owner can open the call, after every registered contributor is ready
 and the host's loopback Ollama endpoint confirms the configured model. A
-contributor reconnects to the live call when their local connector is ready
-again. Existing API-only rooms keep their receipt-based workflow.
+contributor stays in the live call in read-only mode during connector outages.
+Chat resumes after the next successful handshake. Existing API-only rooms keep their receipt-based workflow.
 
 ### Cross-device handoff
 

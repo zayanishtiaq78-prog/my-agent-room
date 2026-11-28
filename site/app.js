@@ -25,7 +25,7 @@ async function request(path, body, credentials) {
   if (body) headers["content-type"] = "application/json";
   if (credentials) headers.authorization = `Bearer ${credentials.token}`;
   if (credentials?.deviceId) headers["x-agent-device"] = credentials.deviceId;
-  const response = await fetch(path, { headers, method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined });
+  const response = await fetch(path, { headers, signal: AbortSignal.timeout(body ? 135_000 : 10_000), method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined });
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || `Request failed (${response.status})`);
   return data;
@@ -76,6 +76,13 @@ function tile(name, role, owner, status, work) {
   return card;
 }
 
+function setChatReadOnly(message) {
+  $("#chat-controls").disabled = Boolean(message);
+  const notice = $("#call-readonly");
+  notice.hidden = !message;
+  if (notice.textContent !== message) notice.textContent = message;
+}
+
 function render() {
   $("#landing").hidden = Boolean(snapshot);
   $("#connection").hidden = !snapshot;
@@ -84,8 +91,12 @@ function render() {
   const { goal, ownerName, devices, tasks, roadmap, execution, messages } = snapshot;
   const host = !auth.deviceId;
   const ready = (device) => device.status === "online" && device.workerReady;
-  const canEnter = snapshot.callStartedAt && (host || devices.some((device) => device.id === auth.deviceId && ready(device)));
-  $("#connection").textContent = canEnter ? (host ? "Live · Host" : "Live · Contributor") : "Room lobby";
+  const ownDevice = devices.find((device) => device.id === auth.deviceId);
+  const canEnter = snapshot.callStartedAt && (host || ownDevice?.joinedCall);
+  const reconnecting = Boolean(canEnter && !host && !ready(ownDevice));
+  $("#connection").textContent = reconnecting ? "Reconnecting · Read-only"
+    : canEnter ? (host ? "Live · Host" : "Live · Contributor") : "Room lobby";
+  setChatReadOnly(reconnecting ? "Your local agent is reconnecting. You can still follow the call." : "");
   $("#invite").hidden = !host;
   $("#copy-owner").hidden = !host;
   $("#open-room").textContent = host ? "Room access" : "Local connector";
@@ -253,6 +264,7 @@ submit("#prompt-form", async ({ prompt }) => {
 });
 
 submit("#chat-form", async ({ text }, form) => {
+  if ($("#chat-controls").disabled) return;
   await request(roomPath("/chat"), { text }, auth);
   await refresh();
   form.reset();
@@ -348,6 +360,11 @@ let refreshing = false;
 setInterval(async () => {
   if (!snapshot || refreshing) return;
   refreshing = true;
-  try { await refresh(); } catch { $("#connection").textContent = "Connection interrupted"; }
+  try {
+    await refresh();
+  } catch {
+    $("#connection").textContent = "Connection interrupted";
+    setChatReadOnly("Connection interrupted. Reconnecting to the room…");
+  }
   finally { refreshing = false; }
 }, 2000);

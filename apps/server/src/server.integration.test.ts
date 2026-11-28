@@ -4,7 +4,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ServerMessage } from "@agent-room/protocol";
+import { workerReadinessProof, type ServerMessage } from "@agent-room/protocol";
 import { buildApp } from "./index.js";
 
 const openSockets: WebSocket[] = [];
@@ -344,24 +344,48 @@ it("opens a team call only for the host after every joined computer connects one
     const first = (await register("Rae")).json();
     const second = (await register("Lee")).json();
     const third = (await register("Jo")).json();
-    const tryHello = async (device: typeof first, machineId: string, workerReady: boolean, expected: "error" | "room.welcome") => {
+    const begin = async (device: typeof first, machineId?: string) => {
       const socket = new WebSocket(address.replace(/^http/, "ws") + "/ws");
       sockets.push(socket);
       const inbox = messages(socket);
       await new Promise<void>((resolve) => socket.addEventListener("open", () => resolve(), { once: true }));
-      socket.send(JSON.stringify({ type: "device.hello", roomId: room.roomId, ...device, machineId, workerReady }));
-      const reply = await inbox.waitFor(expected);
-      if (expected === "error") socket.close();
-      return reply;
+      // The legacy flag cannot make this socket ready.
+      socket.send(JSON.stringify({ type: "device.hello", roomId: room.roomId, ...device, machineId, workerReady: true }));
+      return { socket, inbox };
+    };
+    const prove = async (device: Awaited<ReturnType<typeof begin>>, proof?: string) => {
+      const challenge = await device.inbox.waitFor("worker.challenge");
+      if (challenge.type !== "worker.challenge") throw new Error("Expected worker challenge");
+      const response = proof ?? workerReadinessProof(challenge.nonce);
+      device.socket.send(JSON.stringify({ type: "worker.readiness", proof: response }));
+      return response;
     };
     const firstMachineId = randomUUID();
-    expect(await tryHello(first, hostMachineId, true, "error")).toMatchObject({ code: "host_machine" });
-    expect(await tryHello(first, firstMachineId, false, "error")).toMatchObject({ code: "worker_required" });
-    await tryHello(first, firstMachineId, true, "room.welcome");
-    expect(await tryHello(second, firstMachineId, true, "error")).toMatchObject({ code: "machine_registered" });
+    const hostDevice = await begin(first, hostMachineId);
+    await prove(hostDevice);
+    expect(await hostDevice.inbox.waitFor("error")).toMatchObject({ code: "host_machine" });
+    const missingMachine = await begin(first);
+    expect(await missingMachine.inbox.waitFor("error")).toMatchObject({ code: "worker_required" });
+
+    const firstConnection = await begin(first, firstMachineId);
+    await firstConnection.inbox.waitFor("worker.challenge");
     expect((await start()).json().error).toBe("agents_not_ready");
-    await tryHello(second, randomUUID(), true, "room.welcome");
-    await tryHello(third, randomUUID(), true, "room.welcome");
+    const firstProof = await prove(firstConnection);
+    await firstConnection.inbox.waitFor("room.welcome");
+    const duplicateInstallation = await begin(second, firstMachineId);
+    await prove(duplicateInstallation);
+    expect(await duplicateInstallation.inbox.waitFor("error")).toMatchObject({ code: "machine_registered" });
+    const replay = await begin(second, randomUUID());
+    await prove(replay, firstProof);
+    expect(await replay.inbox.waitFor("error")).toMatchObject({ code: "invalid_worker_proof" });
+    expect((await start()).json().error).toBe("agents_not_ready");
+
+    const secondConnection = await begin(second, randomUUID());
+    await prove(secondConnection);
+    await secondConnection.inbox.waitFor("room.welcome");
+    const thirdConnection = await begin(third, randomUUID());
+    await prove(thirdConnection);
+    await thirdConnection.inbox.waitFor("room.welcome");
     expect((await post("/start", {}, { authorization: `Bearer ${first.deviceToken}` })).statusCode).toBe(401);
     vi.stubEnv("AGENT_ROOM_OLLAMA_URL", "");
     expect((await start()).json().error).toBe("host_model_required");
@@ -372,6 +396,21 @@ it("opens a team call only for the host after every joined computer connects one
     expect(snapshot.devices).toHaveLength(3);
     expect(snapshot.devices.every((device: { workerReady: boolean; joinedCall: boolean }) => device.workerReady && device.joinedCall)).toBe(true);
     expect(JSON.stringify(snapshot)).not.toContain(firstMachineId);
+
+    const firstHeaders = { authorization: `Bearer ${first.deviceToken}`, "x-agent-device": first.deviceId };
+    expect((await post("/chat", { text: "I’m connected" }, firstHeaders)).statusCode).toBe(200);
+    firstConnection.socket.close();
+    await vi.waitFor(async () => {
+      const view = (await app.inject({ url, headers: firstHeaders })).json();
+      expect(view.devices.find((device: { id: string }) => device.id === first.deviceId)).toMatchObject({
+        status: "offline", workerReady: false, joinedCall: true,
+      });
+    });
+    expect((await post("/chat", { text: "Disconnected" }, firstHeaders)).json().error).toBe("connector_reconnecting");
+    const reconnected = await begin(first, firstMachineId);
+    await prove(reconnected);
+    await reconnected.inbox.waitFor("room.welcome");
+    expect((await post("/chat", { text: "I’m back" }, firstHeaders)).statusCode).toBe(200);
   } finally {
     for (const socket of sockets) socket.close();
     await app.close();

@@ -1,9 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import { constants } from "node:fs";
 import { isAbsolute } from "node:path";
 import WebSocket from "ws";
 import { localMachineId, serverMessageSchema } from "@agent-room/protocol";
-import { git, roomClient, runAssignment, type Assignment } from "./workflow.js";
+import { git, probeWorker, roomClient, runAssignment, type Assignment } from "./workflow.js";
 import { ReceiptStore } from "./receipt-store.js";
 
 const config = {
@@ -39,7 +40,7 @@ let retry = 1_000;
 let heartbeat: NodeJS.Timeout | undefined;
 
 async function connect() {
-  let readiness: { machineId: string; workerReady: true } | undefined;
+  let machineId: string | undefined;
   try {
     const room = await request() as { lobby?: boolean; repository?: string };
     if (room.lobby) {
@@ -49,10 +50,17 @@ async function connect() {
       await access(adapter, constants.X_OK);
       const refs = await git(process.cwd(), "ls-remote", "--exit-code", "--", room.repository, "HEAD");
       if (!refs) throw new Error("The shared repository needs an initial commit");
-      readiness = { machineId: await localMachineId(), workerReady: true };
+      try {
+        await git(process.cwd(), "push", "--dry-run", "--no-verify", "--porcelain", "--",
+          room.repository, `HEAD:refs/heads/agent-room/preflight/${randomUUID()}`);
+      } catch (error) {
+        throw new Error("Git push preflight failed. Check write access and your Git credentials for the shared repository.", { cause: error });
+      }
+      machineId = await localMachineId();
     }
   } catch (error) {
     console.error("Connector not ready:", error instanceof Error ? error.message : error);
+    if (error instanceof Error && error.cause instanceof Error) console.error(error.cause.message);
     scheduleReconnect();
     return;
   }
@@ -61,10 +69,7 @@ async function connect() {
   const socket = new WebSocket(url);
 
   socket.on("open", () => {
-    socket.send(JSON.stringify({ type: "device.hello", roomId: config.roomId, deviceId: config.deviceId, deviceToken: config.deviceToken, ...readiness }));
-    heartbeat = setInterval(() => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "device.heartbeat", at: new Date().toISOString() }));
-    }, 10_000);
+    socket.send(JSON.stringify({ type: "device.hello", roomId: config.roomId, deviceId: config.deviceId, deviceToken: config.deviceToken, machineId }));
   });
 
   socket.on("message", async (raw) => {
@@ -72,14 +77,31 @@ async function connect() {
       const parsed = serverMessageSchema.safeParse(JSON.parse(raw.toString()));
       if (!parsed.success) return console.error("Received an invalid server message");
       const message = parsed.data;
+      if (message.type === "worker.challenge") {
+        if (!adapter || !machineId) {
+          socket.close();
+          return;
+        }
+        try {
+          const proof = await probeWorker(adapter, message.nonce);
+          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "worker.readiness", proof }));
+        } catch (error) {
+          console.error("Connector not ready:", error instanceof Error ? error.message : error);
+          socket.close();
+        }
+        return;
+      }
       if (message.type === "room.welcome") {
+        heartbeat = setInterval(() => {
+          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "device.heartbeat", at: new Date().toISOString() }));
+        }, 10_000);
         retry = 1_000;
         console.log(`Connected to room ${message.roomId}`);
         if (adapter) await recover();
       }
       if (message.type === "error") {
         console.error(`${message.code}: ${message.message}`);
-        if (["host_machine", "machine_registered", "agent_already_running", "worker_required"].includes(message.code)) socket.close();
+        if (["host_machine", "machine_registered", "agent_already_running", "worker_required", "invalid_worker_proof"].includes(message.code)) socket.close();
       }
       if (message.type === "task.assigned") {
         await receipts.record(message);
