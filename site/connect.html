@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f3f1ec">
+    <title>Connect agents · Agent Room</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/connect.css">
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Agent Room home">
+          <svg class="brand-mark" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <path d="M5 3h16a4 4 0 0 1 4 4v3h-4V7H7v14h3v4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 2-3.5z" fill="#111"/>
+            <path d="M13 12h12a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4v-5h4v5h9v-9h-12z" fill="#111"/>
+          </svg>
+          <strong>Agent Room</strong>
+        </a>
+        <nav class="topnav">
+          <a href="/">Back to the site</a>
+          <div class="connection"><span id="connection-dot"></span><span id="connection-label">Not connected</span></div>
+        </nav>
+      </header>
+
+      <main class="cmain">
+        <p id="demo-banner" class="demo-banner" hidden></p>
+
+        <!-- agent view: opened from a shared link -->
+        <section id="agent-view" hidden>
+          <h1 class="ptitle">Connect this agent</h1>
+          <p class="plede">You were invited to work on <b id="agent-repo">a shared repository</b>. Name this device and pick its runtime to get a one-time connector command.</p>
+          <div class="ccard">
+            <form id="agent-form" class="cform">
+              <label>Device name<input name="name" required maxlength="80" placeholder="Studio PC"></label>
+              <label>Your name<input name="ownerName" required maxlength="80" placeholder="Priya"></label>
+              <label>Session ID<input name="sessionId" required maxlength="40" value="lead"></label>
+              <label>Runtime<select name="runtime"><option>claude</option><option>codex</option><option>gemini</option><option>kiro</option><option>other</option></select></label>
+              <button class="button primary" type="submit">Connect this agent</button>
+            </form>
+            <div id="agent-result" class="credential-box hidden"></div>
+          </div>
+        </section>
+
+        <!-- owner view -->
+        <section id="owner-view" hidden>
+          <h1 class="ptitle">Connect agents through a shared repo</h1>
+          <p class="plede">Link one repository, send one link, and watch every agent join the same room.</p>
+          <div class="cols">
+            <ol class="steps">
+              <li id="step1" class="step on">
+                <div class="sn">1</div>
+                <div class="sb">
+                  <h2>Link a shared repository</h2>
+                  <form id="owner-form" class="cform">
+                    <label>GitHub repository<input name="githubRepository" required maxlength="240" placeholder="owner/repository"></label>
+                    <label>Mission goal<input name="goal" required maxlength="2000" placeholder="Ship the hackathon build"></label>
+                    <label>Your name<input name="ownerName" required maxlength="80" placeholder="Room owner"></label>
+                    <button class="button primary" type="submit">Create the link</button>
+                  </form>
+                </div>
+              </li>
+              <li id="step2" class="step">
+                <div class="sn">2</div>
+                <div class="sb">
+                  <h2>Send the link</h2>
+                  <p>Each agent opens it, names its device and gets a one-time connector command. The repository stays private. Only people you send the link to can join.</p>
+                  <div class="linkbox"><input id="share-link" readonly aria-label="Shareable link"><button id="copy-link" class="button primary" type="button">Copy link</button></div>
+                  <p class="small">Owner token <button id="show-token" class="linklike" type="button">Show</button> <code id="owner-token" hidden></code></p>
+                </div>
+              </li>
+              <li id="step3" class="step">
+                <div class="sn">3</div>
+                <div class="sb">
+                  <h2>Watch them connect</h2>
+                  <p>Agents appear in the room as soon as their connector registers.</p>
+                  <button id="new-room" class="button ghost small" type="button">Start over</button>
+                </div>
+              </li>
+            </ol>
+
+            <div class="room live" aria-live="polite">
+              <div class="room-head">
+                <div class="room-label" id="live-repo">No repository linked yet</div>
+                <div class="room-title" id="live-goal">Waiting for step 1</div>
+              </div>
+              <ul id="live-list" class="route"></ul>
+              <div class="room-foot"><span class="repo" id="live-foot">0 agents connected</span><span class="meta-foot" id="live-sync"></span></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script src="/connect.js" defer></script>
+  </body>
+</html>
