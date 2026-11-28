@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { z } from "zod";
 
 export const agentSessionSchema = z.object({
@@ -13,6 +17,7 @@ export type AgentSession = z.infer<typeof agentSessionSchema>;
 export const createRoomRequestSchema = z.object({
   goal: z.string().min(1).max(2_000),
   ownerName: z.string().min(1).max(80),
+  lobby: z.boolean().optional(),
   repository: z.url().refine((value) => {
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
@@ -48,6 +53,8 @@ export const deviceHelloSchema = z.object({
   roomId: z.string().uuid(),
   deviceId: z.string().uuid(),
   deviceToken: z.string().min(20),
+  machineId: z.uuid().optional(),
+  workerReady: z.boolean().optional(),
 });
 
 export const deviceMessageSchema = z.discriminatedUnion("type", [
@@ -135,3 +142,21 @@ export const progressRequestSchema = z.discriminatedUnion("status", [
     commit: commitSchema,
   }),
 ]);
+
+
+export async function localMachineId() {
+  const path = process.env.AGENT_ROOM_MACHINE_ID_FILE ?? join(homedir(), ".agent-room-machine-id");
+  try {
+    return z.uuid().parse((await readFile(path, "utf8")).trim());
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  const id = randomUUID();
+  try {
+    await writeFile(path, id, { flag: "wx", mode: 0o600 });
+    return id;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    return z.uuid().parse((await readFile(path, "utf8")).trim());
+  }
+}

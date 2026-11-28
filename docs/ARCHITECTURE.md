@@ -159,6 +159,19 @@ optionally push the tested merge using a normal, non-force Git push. The remote
 rejects the push if the default branch advanced incompatibly, and the reviewer
 checks again against the latest base. Use a single host review process per room.
 
+### Team lobby
+
+The browser creates a team room with a required HTTPS Git URL. Each contributor
+registers one session and runs a connector that checks its executable and Git
+read access before announcing readiness. A persistent local installation ID
+prevents the same installation from joining twice and keeps the host installation
+out of its own contributor list. IDs are omitted from room snapshots.
+
+Only the owner can open the call, after every registered contributor is ready
+and the host's loopback Ollama endpoint confirms the configured model. A
+contributor reconnects to the live call when their local connector is ready
+again. Existing API-only rooms keep their receipt-based workflow.
+
 ### Cross-device handoff
 
 Token exhaustion is a persisted task transition. The scheduler prioritizes

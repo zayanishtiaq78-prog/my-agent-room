@@ -93,3 +93,10 @@ The second imported the first device's checkpoint on its own branch, passed
 a review revision, and continued through the remaining backlog. The host
 reviewer merged the checkpoint file and final changes into the temporary
 repository's default branch.
+
+A browser smoke run covered the team lobby with two local connector processes
+using separate installation IDs. The host created a room with a Git URL,
+and two contributor tabs joined through the invite. Chrome showed the call
+only after both connectors checked the fixture repository and the host
+started the call. The live grid showed one host orchestrator and two
+contributor agents. The run used a loopback model fixture.

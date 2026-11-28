@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { AgentSession, Roadmap } from "@agent-room/protocol";
+import { localMachineId, type AgentSession, type Roadmap } from "@agent-room/protocol";
 
 type DeviceRecord = {
   id: string;
@@ -11,6 +11,9 @@ type DeviceRecord = {
   sessions: AgentSession[];
   status: "online" | "offline";
   lastSeenAt: string;
+  machineId?: string;
+  workerReady?: boolean;
+  joinedCall?: boolean;
   exhaustedSessions?: string[];
 };
 
@@ -45,6 +48,9 @@ type RoomRecord = {
   createdAt: string;
   repository?: string | undefined;
   roadmap?: Roadmap;
+  lobby?: boolean;
+  hostMachineId?: string;
+  callStartedAt?: string;
   execution?: "draft" | "running" | "paused";
   messages?: Array<{ id: string; author: string; text: string; at: string }>;
   devices: DeviceRecord[];
@@ -68,19 +74,25 @@ export class RoomStore {
     try {
       this.state = JSON.parse(await readFile(this.filePath, "utf8")) as State;
       for (const room of this.state.rooms) {
-        for (const device of room.devices) device.status = "offline";
+        for (const device of room.devices) {
+          device.status = "offline";
+          device.workerReady = false;
+        }
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
 
-  async createRoom(goal: string, ownerName: string, repository?: string | undefined) {
+  async createRoom(goal: string, ownerName: string, repository?: string | undefined, lobby = false) {
+    if (lobby && !repository) throw new StoreError("repository_required", "Add the shared repository URL");
+    const hostMachineId = lobby ? await localMachineId() : undefined;
     const adminToken = secret();
     const room: RoomRecord = {
-      id: randomUUID(), goal, ownerName, joinCode: secret(), repository, adminTokenHash: hash(adminToken),
+      id: randomUUID(), goal, ownerName, joinCode: secret(), repository, lobby, adminTokenHash: hash(adminToken),
       createdAt: now(), devices: [], tasks: [], events: [],
     };
+    if (hostMachineId) room.hostMachineId = hostMachineId;
     this.addEvent(room, "room.created", { ownerName, goal });
     this.state.rooms.push(room);
     await this.persist();
@@ -90,6 +102,7 @@ export class RoomStore {
   async registerDevice(roomId: string, input: { name: string; ownerName: string; joinCode: string; sessions: AgentSession[] }) {
     const room = this.requireRoom(roomId);
     if (room.joinCode !== (room.joinCode.length === 6 ? input.joinCode.toUpperCase() : input.joinCode)) throw new StoreError("invalid_join_code", "Invalid room code");
+    if (room.lobby && input.sessions.length !== 1) throw new StoreError("one_agent_per_device", "Register exactly one local agent");
     const deviceToken = secret();
     const device: DeviceRecord = {
       id: randomUUID(), name: input.name, ownerName: input.ownerName, tokenHash: hash(deviceToken),
@@ -114,11 +127,59 @@ export class RoomStore {
     return room;
   }
 
+  connectDevice(roomId: string, deviceId: string, token: string, machineId?: string, workerReady?: boolean) {
+    const { room, device } = this.authenticateDevice(roomId, deviceId, token);
+    if (!room.lobby) return;
+    if (!machineId || !workerReady) {
+      throw new StoreError("worker_required", "Start a local worker with access to the shared repository");
+    }
+    if (room.hostMachineId === machineId) {
+      throw new StoreError("host_machine", "The host computer already runs the orchestrator");
+    }
+    if ((device.machineId && device.machineId !== machineId)
+      || room.devices.some((other) => other.id !== device.id && other.machineId === machineId)) {
+      throw new StoreError("machine_registered", "This computer already has a local agent in this room");
+    }
+    device.machineId = machineId;
+    device.workerReady = true;
+  }
+
+  async startCall(roomId: string, token: string) {
+    const room = this.authenticateAdmin(roomId, token);
+    if (!room.lobby || room.callStartedAt) return;
+    if (!room.devices.length || !room.devices.every((device) => this.isReady(device))) {
+      throw new StoreError("agents_not_ready", "Wait for every joined contributor to connect their local agent");
+    }
+    room.callStartedAt = now();
+    for (const device of room.devices) device.joinedCall = true;
+    await this.persist();
+  }
+
+  async removeWaitingDevice(roomId: string, token: string, deviceId: string) {
+    const room = this.authenticateAdmin(roomId, token);
+    const device = room.devices.find((candidate) => candidate.id === deviceId);
+    if (!room.lobby || room.callStartedAt || !device || device.status === "online") {
+      throw new StoreError("device_not_removable", "Only disconnected contributors can be removed before the call starts");
+    }
+    room.devices = room.devices.filter((candidate) => candidate.id !== deviceId);
+    await this.persist();
+  }
+
+  private isReady(device: DeviceRecord) {
+    return device.status === "online" && device.workerReady === true;
+  }
+
+  private requireCall(room: RoomRecord) {
+    if (room.lobby && !room.callStartedAt) throw new StoreError("call_not_started", "Start the call from the lobby first");
+  }
+
   async markDevice(roomId: string, deviceId: string, status: "online" | "offline") {
     const room = this.requireRoom(roomId);
     const device = room.devices.find((candidate) => candidate.id === deviceId);
     if (!device) return;
     device.status = status;
+    if (status === "offline") device.workerReady = false;
+    if (room.callStartedAt && this.isReady(device)) device.joinedCall = true;
     device.lastSeenAt = now();
     this.addEvent(room, status === "online" ? "device.connected" : "device.disconnected", { deviceId });
     await this.persist();
@@ -140,6 +201,7 @@ export class RoomStore {
     targetSessionId: string;
   }) {
     const room = this.authenticateAdmin(roomId, token);
+    this.requireCall(room);
     const targetDevice = room.devices.find((device) => device.id === input.targetDeviceId);
     const targetSession = targetDevice?.sessions.find((session) => session.id === input.targetSessionId);
     if (!targetDevice || !targetSession) {
@@ -194,7 +256,8 @@ export class RoomStore {
       : this.authenticateAdmin(roomId, token);
     return {
       id: room.id, goal: room.goal, ownerName: room.ownerName, createdAt: room.createdAt,
-      devices: room.devices.map(({ tokenHash: _tokenHash, ...device }) => device),
+      devices: room.devices.map(({ tokenHash: _tokenHash, machineId: _machineId, ...device }) => device),
+      lobby: room.lobby, callStartedAt: room.callStartedAt,
       tasks: room.tasks, events: room.events, repository: room.repository,
       roadmap: room.roadmap, execution: room.execution, messages: room.messages ?? [],
     };
@@ -202,6 +265,7 @@ export class RoomStore {
 
   async saveRoadmap(roomId: string, token: string, prompt: string, roadmap: Roadmap) {
     const room = this.authenticateAdmin(roomId, token);
+    this.requireCall(room);
     if (room.tasks.some((task) => task.roadmapIndex !== undefined) || room.execution === "running") {
       throw new StoreError("roadmap_started", "This roadmap has started. Create a new room to plan another project.");
     }
@@ -214,6 +278,7 @@ export class RoomStore {
 
   async setExecution(roomId: string, token: string, action: "approve" | "pause") {
     const room = this.authenticateAdmin(roomId, token);
+    this.requireCall(room);
     if (!room.roadmap) throw new StoreError("missing_roadmap", "Draft a roadmap first");
     room.execution = action === "approve" ? "running" : "paused";
     this.addEvent(room, `execution.${room.execution}`, {});
@@ -222,10 +287,10 @@ export class RoomStore {
 
   async dispatch(roomId: string) {
     const room = this.requireRoom(roomId);
-    if (room.execution === "paused") return [];
+    if (room.execution === "paused" || (room.lobby && !room.callStartedAt)) return [];
     const busy = new Set(room.tasks.filter((task) =>
       task.status !== "approved" && task.status !== "waiting_for_agent").map((task) => task.targetDeviceId));
-    const available = room.devices.filter((device) => device.status === "online" && !busy.has(device.id));
+    const available = room.devices.filter((device) => device.status === "online" && (!room.lobby || this.isReady(device)) && !busy.has(device.id));
     const dispatched: TaskRecord[] = [];
     const claim = (capability: string, excluded: string[] = []) => {
       for (const [index, device] of available.entries()) {

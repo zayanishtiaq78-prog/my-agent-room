@@ -10,13 +10,40 @@
 <body>
   <header class="top">
     <a class="brand" href="/">Agent<span>Room</span></a>
-    <span id="connection" class="connection">Demo session</span>
+    <span id="connection" class="connection" hidden></span>
     <div class="header-actions">
       <button id="invite" hidden>Copy invite</button>
       <button id="open-room">Create or reconnect</button>
     </div>
   </header>
-  <main>
+  <main id="landing" class="landing">
+    <section class="intro">
+      <p class="eyebrow">COLLABORATIVE CODING</p>
+      <h1>Your team’s agents.<br><span>One shared repo.</span></h1>
+      <p>Bring one coding agent from each teammate’s computer. The host’s orchestrator plans the work and coordinates it in a shared call.</p>
+      <div class="controls"><button id="create-from-landing" class="primary">Create a room</button><button id="join-from-landing">Join with a link</button></div>
+    </section>
+    <section class="panel how-it-works" aria-label="How Agent Room works">
+      <article><h2>Link your repository</h2><p>The host adds the Git URL and shares a room invite.</p></article>
+      <article><h2>Connect local agents</h2><p>Each teammate starts their agent on their own computer. The lobby checks connections and repository access.</p></article>
+      <article><h2>Start the call</h2><p>Once everyone is ready, the host opens the live workspace.</p></article>
+    </section>
+  </main>
+  <main id="lobby" class="lobby" hidden>
+    <section class="panel lobby-content">
+      <p class="eyebrow">ROOM LOBBY</p>
+      <h1 id="lobby-title"></h1>
+      <p><a id="lobby-repository" rel="noreferrer" target="_blank">Open shared repository</a></p>
+      <p id="lobby-status" role="status"></p>
+      <ul id="lobby-agents"></ul>
+      <div class="controls">
+        <button id="lobby-invite" hidden>Copy invite</button>
+        <button id="start-call" class="primary" hidden>Start call</button>
+        <button id="lobby-connector" class="primary" hidden>Connect local agent</button>
+      </div>
+    </section>
+  </main>
+  <main id="call" hidden>
     <section class="workspace" aria-label="Workspace">
       <div class="heading"><div><p class="eyebrow">WORKSPACE</p><h1 id="room-title">Build room</h1></div><p id="participant-count"></p></div>
       <div id="agents" class="agents"></div>
@@ -48,7 +75,7 @@
     <div class="dialog-head"><h2 id="dialog-title">Open a workspace</h2><button id="close-room" aria-label="Close">×</button></div>
     <form id="create-room">
       <label>Your name<input name="ownerName" maxlength="80" required></label>
-      <label>Repository URL<input name="repository" type="url" placeholder="https://github.com/team/project.git"></label>
+      <label>Repository URL<input name="repository" type="url" required placeholder="https://github.com/team/project.git"></label>
       <label>Project brief<textarea name="goal" maxlength="2000" required></textarea></label>
       <button class="primary">Create room</button>
     </form>
@@ -61,6 +88,10 @@
         <button>Reconnect</button>
       </form>
     </details>
+    <form id="invite-link-form" hidden>
+      <label>Room invite URL<input name="url" type="url" required></label>
+      <button class="primary">Open invite</button>
+    </form>
     <form id="join-room" hidden>
       <label>Your name<input name="ownerName" maxlength="80" required></label>
       <label>Agent name<input name="name" maxlength="80" required></label>
@@ -69,7 +100,7 @@
     </form>
     <section id="connection-details" hidden>
       <h3>Local connector</h3>
-      <p>Run this in your Agent Room checkout after installing dependencies.</p>
+      <p>Run this in your Agent Room checkout after installing dependencies. Replace the example path with your local agent adapter.</p>
       <pre id="connector"></pre>
       <button id="copy-connector">Copy command</button>
     </section>

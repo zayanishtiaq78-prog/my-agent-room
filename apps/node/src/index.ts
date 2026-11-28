@@ -1,6 +1,9 @@
+import { access } from "node:fs/promises";
+import { constants } from "node:fs";
+import { isAbsolute } from "node:path";
 import WebSocket from "ws";
-import { serverMessageSchema } from "@agent-room/protocol";
-import { roomClient, runAssignment, type Assignment } from "./workflow.js";
+import { localMachineId, serverMessageSchema } from "@agent-room/protocol";
+import { git, roomClient, runAssignment, type Assignment } from "./workflow.js";
 import { ReceiptStore } from "./receipt-store.js";
 
 const config = {
@@ -35,13 +38,30 @@ async function recover() {
 let retry = 1_000;
 let heartbeat: NodeJS.Timeout | undefined;
 
-function connect() {
+async function connect() {
+  let readiness: { machineId: string; workerReady: true } | undefined;
+  try {
+    const room = await request() as { lobby?: boolean; repository?: string };
+    if (room.lobby) {
+      if (!room.repository || !adapter || !isAbsolute(adapter)) {
+        throw new Error("Set AGENT_ROOM_WORKER to the absolute path of your local agent executable");
+      }
+      await access(adapter, constants.X_OK);
+      const refs = await git(process.cwd(), "ls-remote", "--exit-code", "--", room.repository, "HEAD");
+      if (!refs) throw new Error("The shared repository needs an initial commit");
+      readiness = { machineId: await localMachineId(), workerReady: true };
+    }
+  } catch (error) {
+    console.error("Connector not ready:", error instanceof Error ? error.message : error);
+    scheduleReconnect();
+    return;
+  }
+
   const url = new URL("/ws", config.server.replace(/^http/, "ws"));
   const socket = new WebSocket(url);
 
   socket.on("open", () => {
-    retry = 1_000;
-    socket.send(JSON.stringify({ type: "device.hello", roomId: config.roomId, deviceId: config.deviceId, deviceToken: config.deviceToken }));
+    socket.send(JSON.stringify({ type: "device.hello", roomId: config.roomId, deviceId: config.deviceId, deviceToken: config.deviceToken, ...readiness }));
     heartbeat = setInterval(() => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "device.heartbeat", at: new Date().toISOString() }));
     }, 10_000);
@@ -53,10 +73,14 @@ function connect() {
       if (!parsed.success) return console.error("Received an invalid server message");
       const message = parsed.data;
       if (message.type === "room.welcome") {
+        retry = 1_000;
         console.log(`Connected to room ${message.roomId}`);
         if (adapter) await recover();
       }
-      if (message.type === "error") console.error(`${message.code}: ${message.message}`);
+      if (message.type === "error") {
+        console.error(`${message.code}: ${message.message}`);
+        if (["host_machine", "machine_registered", "agent_already_running", "worker_required"].includes(message.code)) socket.close();
+      }
       if (message.type === "task.assigned") {
         await receipts.record(message);
         console.log(`Task assigned to ${message.task.targetSessionId}: ${message.task.title}`);
@@ -73,11 +97,15 @@ function connect() {
 
   socket.on("close", () => {
     if (heartbeat) clearInterval(heartbeat);
-    setTimeout(connect, retry);
-    retry = Math.min(retry * 2, 30_000);
+    scheduleReconnect();
   });
 
   socket.on("error", (error) => console.error(`Connection error: ${error.message}`));
+}
+
+function scheduleReconnect() {
+  setTimeout(() => void connect(), retry);
+  retry = Math.min(retry * 2, 30_000);
 }
 
 function required(name: string) {
@@ -86,4 +114,4 @@ function required(name: string) {
   return value;
 }
 
-connect();
+await connect();

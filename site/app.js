@@ -2,22 +2,9 @@ const $ = (selector) => document.querySelector(selector);
 const dialog = $("#room-dialog");
 const invite = new URLSearchParams(location.hash.slice(1));
 const storageKey = "agent-room-workspace";
-const demo = {
-  goal: "Build room", ownerName: "Alex",
-  devices: [
-    { id: "mira", name: "Mira", ownerName: "Sam", status: "online", sessions: [{ id: "ui", name: "Mira", role: "Frontend" }] },
-    { id: "atlas", name: "Atlas", ownerName: "Jordan", status: "online", sessions: [{ id: "core", name: "Atlas", role: "Backend" }] },
-    { id: "pixel", name: "Pixel", ownerName: "Taylor", status: "online", sessions: [{ id: "qa", name: "Pixel", role: "Tests" }] },
-  ],
-  tasks: [
-    { targetDeviceId: "mira", targetSessionId: "ui", status: "coding", branch: "agent-room/mira", file: "src/workspace.tsx" },
-    { targetDeviceId: "atlas", targetSessionId: "core", status: "testing", branch: "agent-room/atlas" },
-  ],
-  messages: [],
-};
 let auth;
 try { auth = JSON.parse(sessionStorage.getItem(storageKey)); } catch { auth = null; }
-let snapshot = demo;
+let snapshot;
 let lastFeed = "";
 let lastRoadmap = "";
 let noticeTimer;
@@ -32,14 +19,6 @@ function element(tag, text, className) {
   if (className) node.className = className;
   return node;
 }
-
-function addMessage(author, text) {
-  demo.messages.push({ author, text, at: new Date().toISOString(), id: crypto.randomUUID() });
-}
-
-addMessage("Orchestrator", "I’ve opened the workspace. Send a project brief when you’re ready to plan.");
-addMessage("Mira", "The workspace shell is in progress on my branch.");
-addMessage("Atlas", "I’m running the service tests while Mira builds the interface.");
 
 async function request(path, body, credentials) {
   const headers = {};
@@ -69,6 +48,7 @@ async function act(callback, button) {
 
 async function connect(credentials) {
   const data = await request(`/api/rooms/${encodeURIComponent(credentials.roomId)}`, undefined, credentials);
+  if (!data.lobby) throw new Error("Create a new room to use the team lobby");
   auth = credentials;
   sessionStorage.setItem(storageKey, JSON.stringify(auth));
   snapshot = data;
@@ -97,11 +77,46 @@ function tile(name, role, owner, status, work) {
 }
 
 function render() {
+  $("#landing").hidden = Boolean(snapshot);
+  $("#connection").hidden = !snapshot;
+  $("#lobby").hidden = $("#call").hidden = true;
+  if (!snapshot) return;
   const { goal, ownerName, devices, tasks, roadmap, execution, messages } = snapshot;
-  const host = !auth?.deviceId;
-  $("#connection").textContent = auth ? (host ? "Live · Host" : "Live · Contributor") : "Demo session";
-  $("#invite").hidden = !auth || !host;
-  $("#copy-owner").hidden = !auth || !host;
+  const host = !auth.deviceId;
+  const ready = (device) => device.status === "online" && device.workerReady;
+  const canEnter = snapshot.callStartedAt && (host || devices.some((device) => device.id === auth.deviceId && ready(device)));
+  $("#connection").textContent = canEnter ? (host ? "Live · Host" : "Live · Contributor") : "Room lobby";
+  $("#invite").hidden = !host;
+  $("#copy-owner").hidden = !host;
+  $("#open-room").textContent = host ? "Room access" : "Local connector";
+  if (!canEnter) {
+    $("#lobby").hidden = false;
+    $("#lobby-title").textContent = goal;
+    $("#lobby-repository").href = snapshot.repository;
+    const readyCount = devices.filter(ready).length;
+    const canStart = devices.length > 0 && readyCount === devices.length;
+    const lobbyStatus = devices.length ? `${readyCount} of ${devices.length} local agents ready` : "Invite a teammate to get started.";
+    $("#lobby-status").textContent = lobbyStatus;
+    $("#start-call").hidden = $("#lobby-invite").hidden = !host;
+    $("#start-call").disabled = !canStart;
+    $("#lobby-connector").hidden = host;
+    const rows = [element("li", `${ownerName} · Host orchestrator`)];
+    for (const device of devices) {
+      const row = element("li", `${device.ownerName} · ${device.sessions[0].name} · ${ready(device) ? "Ready" : "Waiting for connector"}`);
+      if (host && !snapshot.callStartedAt && !ready(device)) {
+        const remove = element("button", "Remove");
+        remove.addEventListener("click", () => act(async () => {
+          await request(roomPath(`/devices/${device.id}/remove`), {}, auth);
+          await refresh();
+        }, remove));
+        row.append(remove);
+      }
+      rows.push(row);
+    }
+    $("#lobby-agents").replaceChildren(...rows);
+    return;
+  }
+  $("#call").hidden = false;
   $("#room-title").textContent = goal;
   $("#prompt-form").hidden = !host || tasks.some((task) => task.roadmapIndex !== undefined) || execution === "running";
   $("#execution").hidden = !roadmap || !host;
@@ -111,7 +126,7 @@ function render() {
 
   const cards = [tile("Orchestrator", "Project lead", ownerName,
     tasks.some((task) => task.status === "review") ? "Reviewing" : execution === "running" ? "Coordinating" : "Idle")];
-  for (const device of devices) {
+  for (const device of devices.filter((entry) => ready(entry) || entry.joinedCall)) {
     for (const session of device.sessions) {
       const task = tasks.find((item) => item.targetDeviceId === device.id && item.targetSessionId === session.id && item.status !== "approved");
       cards.push(tile(session.name, session.role, device.ownerName,
@@ -195,11 +210,11 @@ function submit(selector, callback) {
 }
 
 submit("#create-room", async ({ ownerName, goal, repository }) => {
-  const room = await request("/api/rooms", { ownerName, goal, repository: repository || undefined });
+  const room = await request("/api/rooms", { ownerName, goal, repository, lobby: true });
   await connect({ roomId: room.roomId, token: room.adminToken, joinCode: room.joinCode });
   $("#project-prompt").value = goal;
   dialog.close();
-  notify("Room created. Draft your roadmap to get started.");
+  notify("Room created. Copy the invite to bring teammates into the lobby.");
 });
 
 submit("#reconnect-form", async ({ roomId, token }) => {
@@ -218,52 +233,50 @@ submit("#join-room", async ({ ownerName, name, capabilities }) => {
   showConnector();
 });
 
-submit("#prompt-form", async ({ prompt }) => {
-  if (auth) {
-    await request(roomPath("/roadmap"), { prompt }, auth);
-    await refresh();
+submit("#invite-link-form", async ({ url }) => {
+  const link = new URL(url);
+  const params = new URLSearchParams(link.hash.slice(1));
+  if (!["http:", "https:"].includes(link.protocol) || !params.get("room") || !params.get("invite")) {
+    throw new Error("Enter a valid Agent Room invite link");
+  }
+  if (link.origin === location.origin) {
+    location.hash = link.hash;
+    location.reload();
   } else {
-    demo.roadmap = { specification: prompt, architecture: "Separate the user workflow, core service, and acceptance tests.",
-      tasks: ["Build the interface", "Implement the service", "Check acceptance criteria"].map((title, index) => ({
-        title, description: `${title} for “${prompt}”`, capability: ["frontend", "backend", "testing"][index],
-      })) };
-    demo.execution = "draft";
-    addMessage("Orchestrator", "The roadmap is ready for your review.");
-    render();
+    location.assign(link.href);
   }
 });
 
+submit("#prompt-form", async ({ prompt }) => {
+  await request(roomPath("/roadmap"), { prompt }, auth);
+  await refresh();
+});
+
 submit("#chat-form", async ({ text }, form) => {
-  if (auth) {
-    await request(roomPath("/chat"), { text }, auth);
-    await refresh();
-  } else {
-    addMessage("You", text);
-    render();
-  }
+  await request(roomPath("/chat"), { text }, auth);
+  await refresh();
   form.reset();
 });
 
 for (const [selector, action] of [["#approve", "approve"], ["#pause", "pause"]]) {
   $(selector).addEventListener("click", () => act(async () => {
-    if (auth) {
-      await request(roomPath("/execution"), { action }, auth);
-      await refresh();
-    } else {
-      demo.execution = action === "approve" ? "running" : "paused";
-      addMessage("Orchestrator", action === "approve" ? "Dispatch is active. I’m matching tasks to available agents." : "Dispatch paused.");
-      render();
-    }
+    await request(roomPath("/execution"), { action }, auth);
+    await refresh();
   }));
 }
 
+$("#start-call").addEventListener("click", () => act(async () => {
+  await request(roomPath("/start"), {}, auth);
+  await refresh();
+}));
+
 function showConnector() {
   $("#dialog-title").textContent = "Connect your local agent";
-  $("#create-room").hidden = $("#join-room").hidden = $("#reconnect").hidden = true;
+  $("#create-room").hidden = $("#join-room").hidden = $("#reconnect").hidden = $("#invite-link-form").hidden = true;
   $("#connection-details").hidden = false;
   $("#connector").textContent = [
     `AGENT_ROOM_SERVER=${location.origin}`, `AGENT_ROOM_ID=${auth.roomId}`,
-    `AGENT_ROOM_DEVICE_ID=${auth.deviceId}`, `AGENT_ROOM_DEVICE_TOKEN=${auth.token}`, "pnpm dev:node",
+    `AGENT_ROOM_DEVICE_ID=${auth.deviceId}`, `AGENT_ROOM_DEVICE_TOKEN=${auth.token}`, "AGENT_ROOM_WORKER=/absolute/path/to/agent-adapter", "pnpm dev:node",
   ].join(" ");
   if (!dialog.open) dialog.showModal();
 }
@@ -279,45 +292,62 @@ $("#copy-connector").addEventListener("click", () => act(async () => {
   notify("Connector command copied.");
 }));
 
-$("#invite").addEventListener("click", () => act(async () => {
+function copyInvite() { return act(async () => {
   const { joinCode } = await request(roomPath("/invite"), undefined, auth);
   const link = new URL("/", location.origin);
   link.hash = new URLSearchParams({ room: auth.roomId, invite: joinCode });
   await navigator.clipboard.writeText(link.href);
   notify("Invite copied.");
-}));
+}); }
 
-$("#open-room").addEventListener("click", () => {
-  if (auth?.deviceId) showConnector();
-  else if (!dialog.open) dialog.showModal();
+$("#invite").addEventListener("click", copyInvite);
+$("#lobby-invite").addEventListener("click", copyInvite);
+
+function openCreate() {
+  $("#dialog-title").textContent = "Open a workspace";
+  $("#create-room").hidden = $("#reconnect").hidden = false;
+  $("#join-room").hidden = $("#connection-details").hidden = $("#invite-link-form").hidden = true;
+  if (!dialog.open) dialog.showModal();
+}
+
+$("#open-room").addEventListener("click", () => snapshot && auth?.deviceId ? showConnector() : openCreate());
+$("#create-from-landing").addEventListener("click", openCreate);
+$("#lobby-connector").addEventListener("click", showConnector);
+$("#join-from-landing").addEventListener("click", () => {
+  $("#dialog-title").textContent = "Join with an invite";
+  $("#create-room").hidden = $("#reconnect").hidden = $("#join-room").hidden = $("#connection-details").hidden = true;
+  $("#invite-link-form").hidden = false;
+  dialog.showModal();
 });
 $("#close-room").addEventListener("click", () => dialog.close());
 
-if (invite.has("room") && invite.has("invite")) {
-  $("#dialog-title").textContent = "Join Agent Room";
-  $("#create-room").hidden = $("#reconnect").hidden = true;
-  $("#join-room").hidden = false;
-  dialog.showModal();
+async function initialize() {
+  render();
+  const invitedRoom = invite.get("room");
+  if (invitedRoom && invite.get("invite") && auth?.roomId !== invitedRoom) {
+    auth = undefined;
+    sessionStorage.removeItem(storageKey);
+    $("#dialog-title").textContent = "Join Agent Room";
+    $("#create-room").hidden = $("#reconnect").hidden = true;
+    $("#join-room").hidden = false;
+    dialog.showModal();
+    return;
+  }
+  if (auth) {
+    try {
+      await connect(auth);
+      history.replaceState({}, "", location.pathname);
+    } catch (error) {
+      notify(error.message);
+    }
+  }
 }
 
-render();
-if (auth) act(() => connect(auth));
-setInterval(refreshLive, 2000);
-async function refreshLive() {
+void initialize();
+let refreshing = false;
+setInterval(async () => {
+  if (!snapshot || refreshing) return;
+  refreshing = true;
   try { await refresh(); } catch { $("#connection").textContent = "Connection interrupted"; }
-}
-let demoStep = 0;
-const demoUpdates = [
-  ["Atlas", "Service tests passed.", "review"],
-  ["Atlas", "Review found an edge case. I’m revisiting the handler.", "blocked"],
-  ["Atlas", "The fix is on my branch. Tests are running again.", "testing"],
-  ["Atlas", "The revised commit passed review.", "approved"],
-];
-setInterval(() => {
-  if (auth || demo.execution !== "running" || demoStep >= demoUpdates.length) return;
-  const [author, text, status] = demoUpdates[demoStep++];
-  demo.tasks[1].status = status;
-  demo.tasks[1].roadmapIndex = 1;
-  addMessage(author, text);
-  render();
-}, 4200);
+  finally { refreshing = false; }
+}, 2000);

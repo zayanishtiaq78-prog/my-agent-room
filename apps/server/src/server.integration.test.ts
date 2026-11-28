@@ -1,7 +1,9 @@
-import { mkdtemp } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServerMessage } from "@agent-room/protocol";
 import { buildApp } from "./index.js";
 
@@ -298,5 +300,82 @@ it("queues token exhaustion while paused and hands off only to a compatible agen
   } finally {
     for (const socket of connected) socket.close();
     await app.close();
+  }
+});
+
+it("opens a team call only for the host after every joined computer connects one ready worker", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "agent-room-lobby-"));
+  const hostMachineId = randomUUID();
+  const machineFile = join(directory, "machine-id");
+  await writeFile(machineFile, hostMachineId);
+  vi.stubEnv("AGENT_ROOM_MACHINE_ID_FILE", machineFile);
+  const model = createServer((request, response) => {
+    response.writeHead(request.method === "POST" && request.url === "/api/show" ? 200 : 404);
+    response.end("{}");
+  });
+  await new Promise<void>((resolve) => model.listen(0, "127.0.0.1", resolve));
+  const modelAddress = model.address();
+  if (!modelAddress || typeof modelAddress === "string") throw new Error("Expected model port");
+  vi.stubEnv("AGENT_ROOM_OLLAMA_URL", `http://127.0.0.1:${modelAddress.port}`);
+  const app = await buildApp(join(directory, "state.json"), { logger: false });
+  const address = await app.listen({ host: "127.0.0.1", port: 0 });
+  const sockets: WebSocket[] = [];
+  try {
+    const payload = { lobby: true, goal: "Build notes", ownerName: "Host" };
+    expect((await app.inject({ method: "POST", url: "/api/rooms", payload })).statusCode).toBe(400);
+    const room = (await app.inject({
+      method: "POST", url: "/api/rooms", payload: { ...payload, repository: "https://example.com/notes.git" },
+    })).json();
+    const url = `/api/rooms/${room.roomId}`;
+    const owner = { authorization: `Bearer ${room.adminToken}` };
+    const post = (route: string, data = {}, headers = owner) =>
+      app.inject({ method: "POST", url: url + route, headers, payload: data });
+    const register = (name: string, count = 1) => post("/devices", {
+      joinCode: room.joinCode, name, ownerName: name,
+      sessions: Array.from({ length: count }, (_, index) => ({
+        id: String(index), name, role: "Contributor", runtime: "other", capabilities: ["general"],
+      })),
+    });
+    const start = () => post("/start");
+    expect((await start()).json().error).toBe("agents_not_ready");
+    expect((await post("/roadmap", { prompt: "Build notes" })).json().error).toBe("call_not_started");
+    expect((await register("Too many agents", 2)).json().error).toBe("one_agent_per_device");
+
+    const first = (await register("Rae")).json();
+    const second = (await register("Lee")).json();
+    const third = (await register("Jo")).json();
+    const tryHello = async (device: typeof first, machineId: string, workerReady: boolean, expected: "error" | "room.welcome") => {
+      const socket = new WebSocket(address.replace(/^http/, "ws") + "/ws");
+      sockets.push(socket);
+      const inbox = messages(socket);
+      await new Promise<void>((resolve) => socket.addEventListener("open", () => resolve(), { once: true }));
+      socket.send(JSON.stringify({ type: "device.hello", roomId: room.roomId, ...device, machineId, workerReady }));
+      const reply = await inbox.waitFor(expected);
+      if (expected === "error") socket.close();
+      return reply;
+    };
+    const firstMachineId = randomUUID();
+    expect(await tryHello(first, hostMachineId, true, "error")).toMatchObject({ code: "host_machine" });
+    expect(await tryHello(first, firstMachineId, false, "error")).toMatchObject({ code: "worker_required" });
+    await tryHello(first, firstMachineId, true, "room.welcome");
+    expect(await tryHello(second, firstMachineId, true, "error")).toMatchObject({ code: "machine_registered" });
+    expect((await start()).json().error).toBe("agents_not_ready");
+    await tryHello(second, randomUUID(), true, "room.welcome");
+    await tryHello(third, randomUUID(), true, "room.welcome");
+    expect((await post("/start", {}, { authorization: `Bearer ${first.deviceToken}` })).statusCode).toBe(401);
+    vi.stubEnv("AGENT_ROOM_OLLAMA_URL", "");
+    expect((await start()).json().error).toBe("host_model_required");
+    vi.stubEnv("AGENT_ROOM_OLLAMA_URL", `http://127.0.0.1:${modelAddress.port}`);
+    expect((await start()).statusCode).toBe(200);
+    const snapshot = (await app.inject({ url, headers: owner })).json();
+    expect(snapshot.callStartedAt).toBeTruthy();
+    expect(snapshot.devices).toHaveLength(3);
+    expect(snapshot.devices.every((device: { workerReady: boolean; joinedCall: boolean }) => device.workerReady && device.joinedCall)).toBe(true);
+    expect(JSON.stringify(snapshot)).not.toContain(firstMachineId);
+  } finally {
+    for (const socket of sockets) socket.close();
+    await app.close();
+    await new Promise<void>((resolve) => model.close(() => resolve()));
+    vi.unstubAllEnvs();
   }
 });

@@ -100,20 +100,26 @@ See the [delivery roadmap](docs/ROADMAP.md), [Phase 1 issue contract](docs/PHASE
 
 ## Group workspace
 
-Start the server with `pnpm dev:server` and open <http://localhost:8787>.
-The dashboard starts in demo mode with simulated agents and activity. Create a
-room for a real session, enter a credential-free HTTPS Git URL, and draft and
-approve a roadmap. Set `AGENT_ROOM_OLLAMA_URL=http://127.0.0.1:11434` and
-optionally `AGENT_ROOM_OLLAMA_MODEL` before starting the server to use a local
-Ollama model for project-specific planning.
+Start Ollama on the host machine with the model you want to use, then run
+the Agent Room server from the same machine:
 
-For remote contributors, point an HTTPS tunnel with WebSocket support at the
-server port. Open the dashboard through the tunnel before copying the invite so
-the link uses the public address. The invite carries a room-scoped registration
-secret in its URL fragment. Anyone holding the link can register a device.
-Contributors join in their browser, then run the displayed command in their
-own Agent Room checkout. Git repository access is granted separately by the
-repository owner.
+```bash
+AGENT_ROOM_OLLAMA_URL=http://127.0.0.1:11434 AGENT_ROOM_OLLAMA_MODEL=qwen2.5-coder pnpm dev:server
+```
+
+Open <http://localhost:8787>, select **Create a room**, and enter the HTTPS
+clone URL of a shared Git repository with an initial commit. For a remote
+team, point an HTTPS tunnel with WebSocket support at the server port and
+open the dashboard using that URL before copying the invite.
+
+Invite your teammates to the lobby. Each contributor opens the invite and
+runs the displayed connector command on their own computer after replacing
+the example `AGENT_ROOM_WORKER` path. The connector checks that the local
+adapter is executable and Git can read the shared repository. Contributors
+need their own Git permissions, including push permission for feature branches.
+Once every joined contributor is ready and the host's local model is available,
+the host selects **Start call**. The host can remove a disconnected lobby entry
+before starting if that teammate is no longer joining.
 
 ### Local automation
 
@@ -122,7 +128,7 @@ repository owner.
   JSON on stdin and runs from an isolated Git checkout on the assigned branch.
   Adapt it to your coding runtime. On success the bridge commits local changes,
   pushes the feature branch, and submits its head for review. Without a worker
-  executable, the bridge durably records and acknowledges each assignment.
+  executable, the bridge durably records and acknowledges assignments in legacy API rooms. A team lobby requires a worker executable.
 - **Host reviewer.** Run `pnpm --filter @agent-room/node review` with
   `AGENT_ROOM_SERVER`, `AGENT_ROOM_ID`, `AGENT_ROOM_OWNER_TOKEN`, and
   `AGENT_ROOM_REVIEWER=/absolute/path/to/reviewer`. The reviewer executable

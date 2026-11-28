@@ -9,7 +9,7 @@ import {
 } from "@agent-room/protocol";
 import { RoomStore, StoreError, type TaskRecord } from "./store.js";
 
-import { planProject } from "./planner.js";
+import { checkHostModel, planProject } from "./planner.js";
 
 export async function buildApp(
   filePath = process.env.AGENT_ROOM_DATA ?? "data/state.json",
@@ -58,12 +58,18 @@ export async function buildApp(
 
   app.post("/api/rooms", async (request, reply) => {
     const input = createRoomRequestSchema.parse(request.body);
-    return reply.code(201).send(await store.createRoom(input.goal, input.ownerName, input.repository));
+    return reply.code(201).send(await store.createRoom(input.goal, input.ownerName, input.repository, input.lobby));
   });
 
   app.post<{ Params: { roomId: string } }>("/api/rooms/:roomId/devices", async (request, reply) => {
     const input = registerDeviceRequestSchema.parse(request.body);
     return reply.code(201).send(await store.registerDevice(request.params.roomId, input));
+  });
+
+  app.post<{ Params: { roomId: string; deviceId: string } }>("/api/rooms/:roomId/devices/:deviceId/remove", async (request) => {
+    const { roomId, deviceId } = request.params;
+    await store.removeWaitingDevice(roomId, bearer(request.headers.authorization), deviceId);
+    return { ok: true };
   });
 
   app.get<{ Params: { roomId: string } }>("/api/rooms/:roomId", async (request) => {
@@ -75,9 +81,21 @@ export async function buildApp(
     return reply.header("Cache-Control", "no-store").send({ joinCode: room.joinCode });
   });
 
+  app.post<{ Params: { roomId: string } }>("/api/rooms/:roomId/start", async (request) => {
+    const token = bearer(request.headers.authorization);
+    const room = store.authenticateAdmin(request.params.roomId, token);
+    if (room.lobby && !room.callStartedAt) await checkHostModel();
+    await store.startCall(request.params.roomId, token);
+    return { ok: true };
+  });
+
   app.post<{ Params: { roomId: string } }>("/api/rooms/:roomId/roadmap", async (request) => {
     const token = bearer(request.headers.authorization);
-    store.authenticateAdmin(request.params.roomId, token);
+    const room = store.authenticateAdmin(request.params.roomId, token);
+    if (room.lobby && !room.callStartedAt) {
+      throw new StoreError("call_not_started", "Start the call from the lobby first");
+    }
+    if (room.lobby) await checkHostModel();
     const { prompt } = roadmapRequestSchema.parse(request.body);
     return store.saveRoadmap(request.params.roomId, token, prompt, await planProject(prompt));
   });
@@ -128,15 +146,25 @@ export async function buildApp(
   });
 
   app.get("/ws", { websocket: true }, (socket) => {
-    let authenticated: { roomId: string; deviceId: string } | undefined;
+    let authenticated: { roomId: string; deviceId: string; lobby: boolean } | undefined;
+    let heartbeatDeadline: NodeJS.Timeout | undefined;
+    const refreshHeartbeat = () => {
+      if (heartbeatDeadline) clearTimeout(heartbeatDeadline);
+      heartbeatDeadline = setTimeout(() => socket.terminate(), 30_000).unref();
+    };
 
     socket.on("message", async (raw) => {
       try {
         const message = deviceMessageSchema.parse(JSON.parse(raw.toString()));
         if (message.type === "device.hello") {
           if (authenticated) throw new StoreError("already_authenticated", "This socket already has a device");
-          store.authenticateDevice(message.roomId, message.deviceId, message.deviceToken);
-          authenticated = { roomId: message.roomId, deviceId: message.deviceId };
+          const { room } = store.authenticateDevice(message.roomId, message.deviceId, message.deviceToken);
+          if (room.lobby && sockets.get(message.deviceId)?.size) {
+            throw new StoreError("agent_already_running", "This contributor already has a running connector");
+          }
+          store.connectDevice(message.roomId, message.deviceId, message.deviceToken, message.machineId, message.workerReady);
+          authenticated = { roomId: message.roomId, deviceId: message.deviceId, lobby: room.lobby === true };
+          if (authenticated.lobby) refreshHeartbeat();
           const deviceSockets = sockets.get(message.deviceId) ?? new Set();
           deviceSockets.add(socket);
           sockets.set(message.deviceId, deviceSockets);
@@ -151,7 +179,10 @@ export async function buildApp(
           return;
         }
         if (!authenticated) throw new StoreError("unauthorized_device", "Authenticate before sending device events");
-        if (message.type === "device.heartbeat") await store.heartbeat(authenticated.roomId, authenticated.deviceId);
+        if (message.type === "device.heartbeat") {
+          if (authenticated.lobby) refreshHeartbeat();
+          await store.heartbeat(authenticated.roomId, authenticated.deviceId);
+        }
         if (message.type === "task.acknowledged") {
           await store.acknowledgeTask(authenticated.roomId, authenticated.deviceId, message);
         }
@@ -163,6 +194,7 @@ export async function buildApp(
     });
 
     socket.on("close", async () => {
+      if (heartbeatDeadline) clearTimeout(heartbeatDeadline);
       if (!authenticated) return;
       const deviceSockets = sockets.get(authenticated.deviceId);
       deviceSockets?.delete(socket);
